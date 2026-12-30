@@ -69,3 +69,43 @@ def test_free_text_area_is_widened_for_tall_vertical_text_and_stays_on_page() ->
     assert rect.width >= 3 * column.text.width
     assert rect.x0 >= 0 and rect.x1 <= page.width
     assert rect.contains(*column.text.center)
+
+
+class FakeInpainter:
+    def __init__(self) -> None:
+        self.boxes: list[Box] = []
+
+    def inpaint(self, image: Image.Image, box: Box) -> None:
+        self.boxes.append(box)
+        image.paste((240, 240, 240), (box.x0, box.y0, box.x1, box.y1))
+
+
+def test_auto_inpaints_free_text_on_artwork_when_an_inpainter_is_available() -> None:
+    inpainter = FakeInpainter()
+    result = render_page(art_page(), [(ITEM, "BRAK")], sfx=SfxMode.AUTO, inpainter=inpainter)
+    assert inpainter.boxes == [ITEM.text]
+    crop = np.asarray(result.image.crop((BOX.x0, BOX.y0, BOX.x1, BOX.y1)))
+    assert (crop < DARK).any(), "terjemahan tertulis di atas hasil inpainting"
+
+
+def test_label_mode_never_inpaints() -> None:
+    inpainter = FakeInpainter()
+    render_page(art_page(), [(ITEM, "BRAK")], sfx=SfxMode.LABEL, inpainter=inpainter)
+    assert inpainter.boxes == []
+
+
+def test_plain_background_uses_cheap_erase_not_inpainting() -> None:
+    inpainter = FakeInpainter()
+    render_page(plain_page(), [(ITEM, "a")], sfx=SfxMode.AUTO, inpainter=inpainter)
+    assert inpainter.boxes == []
+
+
+def test_inpainted_text_gets_a_contrasting_outline() -> None:
+    class DarkInpainter:
+        def inpaint(self, image: Image.Image, box: Box) -> None:
+            image.paste((20, 20, 20), (box.x0, box.y0, box.x1, box.y1))
+
+    result = render_page(art_page(), [(ITEM, "BRAK")], inpainter=DarkInpainter()).image
+    crop = np.asarray(result.crop((BOX.x0, BOX.y0, BOX.x1, BOX.y1)).convert("L"))
+    assert (crop > 230).sum() > 100, "teks terang"
+    assert (crop < 5).sum() > 100, "garis tepi gelap"

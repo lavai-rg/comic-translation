@@ -64,7 +64,8 @@ Hasil bawaan disimpan di sebelah file masukan dengan akhiran `.id.cbz`, misalnya
 | `--from en\|ja` | Bahasa sumber. Untuk `ja`, urutan baca kanan ke kiri. |
 | `--translator NAMA` | `gemini` (bawaan), `anthropic`, `openai`, `groq`, `openrouter`, `deepseek`, `kiro` |
 | `--ocr NAMA` | `auto` (bawaan): `manga-ocr` untuk Jepang bila terpasang, selain itu `gemini-vision` (butuh `GEMINI_API_KEY`) |
-| `--sfx auto\|label\|skip` | Teks di luar balon (efek suara, papan nama). `auto`: diganti bila latarnya polos, diberi label bergaris tepi putih bila di atas gambar. `label`: selalu label. `skip`: diabaikan. |
+| `--sfx auto\|label\|skip` | Teks di luar balon (efek suara, papan nama). `auto`: diganti; di atas gambar, teks asli dihapus dengan inpainting LaMa. `label`: teks asli dibiarkan, terjemahan ditulis sebagai label bergaris tepi. `skip`: diabaikan. |
+| `--no-inpaint` | Matikan inpainting LaMa (model ~200 MB diunduh sekali). Teks bebas di atas gambar lalu diberi label. |
 | `--format cbz\|folder` | Format hasil |
 | `--output PATH` | Lokasi hasil |
 | `--glossary FILE` | JSON `{"istilah asli": "terjemahan"}`, misalnya nama karakter |
@@ -109,5 +110,6 @@ Tes bertanda `integration` mengunduh model detektor (sekitar 44 MB) dari Hugging
 
 - Detektor: [ogkalu/comic-text-and-bubble-detector](https://huggingface.co/ogkalu/comic-text-and-bubble-detector), Apache-2.0.
 - OCR Jepang (opsional): [manga-ocr](https://github.com/kha-white/manga-ocr) dan model `kha-white/manga-ocr-base`, Apache-2.0.
+- Inpainting: [ogkalu/lama-manga-onnx-dynamic](https://huggingface.co/ogkalu/lama-manga-onnx-dynamic) (Apache-2.0), dari AnimeMangaInpainting (MIT) dan big-lama (Apache-2.0).
 - Font: Comic Neue Bold, SIL Open Font License 1.1 (`src/mangatl/render/fonts/OFL.txt`).
 - 7-Zip dan DjVuLibre (GPL) dipanggil sebagai program terpisah dan tidak didistribusikan bersama aplikasi ini.

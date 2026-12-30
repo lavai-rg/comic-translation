@@ -43,3 +43,7 @@ class ApiError(MangaTlError):
 
 class OcrError(MangaTlError):
     """OCR menghasilkan balasan yang tidak valid."""
+
+
+class InpaintError(MangaTlError):
+    """Model inpainting gagal dimuat atau dijalankan."""

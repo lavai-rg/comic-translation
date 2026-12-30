@@ -2,9 +2,12 @@
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from enum import Enum
 
+import numpy as np
 from PIL import Image, ImageDraw
 
+from mangatl.inpaint.base import Inpainter
 from mangatl.models import Box, BubbleText, SfxMode, TextKind
 from mangatl.render.erase import Color, erase_area, erase_text, is_plain_background
 from mangatl.render.fonts import font_for_size, measure
@@ -111,16 +114,21 @@ def render_page(
     items: Sequence[tuple[BubbleText, str]],
     *,
     sfx: SfxMode = SfxMode.AUTO,
+    inpainter: Inpainter | None = None,
 ) -> RenderResult:
     """Salin ``image``, hapus teks yang akan diganti, lalu tulis terjemahannya.
 
-    Teks bebas (``TextKind.FREE``) diganti hanya jika latarnya polos dan ``sfx`` adalah
-    ``AUTO``. Selain itu teks aslinya dibiarkan dan terjemahan ditulis sebagai label bergaris
-    tepi putih, supaya gambar di bawahnya tidak rusak. Item dengan ``sfx`` ``SKIP`` diabaikan.
+    Teks bebas (``TextKind.FREE``) dengan ``sfx`` ``AUTO``: di latar polos dihapus seperti
+    teks balon; di atas gambar dihapus dengan ``inpainter`` bila tersedia. Selain itu teks
+    aslinya dibiarkan dan terjemahan ditulis sebagai label bergaris tepi putih. Item dengan
+    ``sfx`` ``SKIP`` diabaikan.
 
     Semua penghapusan dilakukan sebelum ada teks yang ditulis, supaya penghapusan balon yang
     menempel tidak menghapus terjemahan balon lain. Gambar masukan tidak diubah. Teks yang
     tidak muat tetap ditulis pada ukuran terkecil dan indeksnya dilaporkan di ``overflowed``.
+
+    Raises:
+        InpaintError: inpainter gagal.
     """
     canvas = image.convert("RGB")
     selected = [
@@ -128,26 +136,53 @@ def render_page(
         for index, (item, text) in enumerate(items)
         if item.kind is TextKind.BUBBLE or sfx is not SfxMode.SKIP
     ]
-    labels = {
-        index
-        for index, item, _ in selected
-        if item.kind is TextKind.FREE
-        and (sfx is SfxMode.LABEL or not is_plain_background(canvas, item.text))
-    }
-    backgrounds = {
-        index: erase_text(canvas, item) for index, item, _ in selected if index not in labels
-    }
+    methods = {index: _removal(canvas, item, sfx, inpainter) for index, item, _ in selected}
+    backgrounds: dict[int, Color] = {}
+    for index, item, _ in selected:
+        if methods[index] is _Removal.ERASE:
+            backgrounds[index] = erase_text(canvas, item)
+        elif methods[index] is _Removal.INPAINT and inpainter is not None:
+            inpainter.inpaint(canvas, item.text)
+            backgrounds[index] = _median_color(canvas, item.text)
     rects = layout_rects(canvas, [item for _, item, _ in selected])
     overflowed: list[int] = []
     for (index, _, translation), rect in zip(selected, rects, strict=True):
         layout = fit_text(translation, measure, rect.width, rect.height)
-        if index in labels:
+        if methods[index] is _Removal.LABEL:
             _draw(canvas, rect, layout, _BLACK, outline=_WHITE)
+        elif methods[index] is _Removal.INPAINT:
+            # Area tulis bisa melewati batas latar hasil inpainting, jadi beri garis tepi kontras.
+            color = _text_color(backgrounds[index])
+            _draw(canvas, rect, layout, color, outline=_WHITE if color == _BLACK else _BLACK)
         else:
             _draw(canvas, rect, layout, _text_color(backgrounds[index]))
         if not layout.fits:
             overflowed.append(index)
     return RenderResult(canvas, tuple(overflowed))
+
+
+class _Removal(Enum):
+    ERASE = "erase"
+    INPAINT = "inpaint"
+    LABEL = "label"
+
+
+def _removal(
+    canvas: Image.Image, item: BubbleText, sfx: SfxMode, inpainter: Inpainter | None
+) -> _Removal:
+    if item.kind is TextKind.BUBBLE:
+        return _Removal.ERASE
+    if sfx is SfxMode.LABEL:
+        return _Removal.LABEL
+    if is_plain_background(canvas, item.text):
+        return _Removal.ERASE
+    return _Removal.LABEL if inpainter is None else _Removal.INPAINT
+
+
+def _median_color(canvas: Image.Image, box: Box) -> Color:
+    pixels = np.asarray(canvas.crop((box.x0, box.y0, box.x1, box.y1))).reshape(-1, 3)
+    red, green, blue = (int(value) for value in np.median(pixels, axis=0))
+    return (red, green, blue)
 
 
 def _text_color(background: Color) -> Color:

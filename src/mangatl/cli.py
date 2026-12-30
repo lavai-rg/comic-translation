@@ -13,6 +13,7 @@ from mangatl.config import load_env
 from mangatl.detect import detectors
 from mangatl.errors import MangaTlError
 from mangatl.exporters import exporters
+from mangatl.inpaint.lama import LamaInpainter
 from mangatl.models import Language, SfxMode
 from mangatl.ocr import AUTO, choose_ocr, manga_ocr, ocr_engines
 from mangatl.pipeline import Job, JobResult, JobStatus, Stages, run_job
@@ -67,6 +68,10 @@ def translate(
             "label, atau skip."
         ),
     ] = SfxMode.AUTO,
+    inpaint: Annotated[
+        bool,
+        typer.Option(help="Hapus efek suara di atas gambar dengan LaMa (unduh model ~200 MB)."),
+    ] = True,
     output_format: Annotated[str, typer.Option("--format", help="Format keluaran.")] = "cbz",
     output: Annotated[Path | None, typer.Option(help="Lokasi hasil.")] = None,
     glossary: Annotated[
@@ -94,6 +99,7 @@ def translate(
             translator=make_translator(env),
             translator_name=translator,
             exporter=exporter,
+            inpainter=LamaInpainter() if inpaint else None,
         )
         job = Job(source, destination, cache_dir, _LANGUAGES[language], terms, sfx)
         result = run_job(job, stages)

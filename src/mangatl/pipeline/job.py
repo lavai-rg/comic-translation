@@ -10,6 +10,7 @@ from mangatl.detect.base import Detector
 from mangatl.errors import TranslationPendingError
 from mangatl.exporters.base import Exporter, RenderedPage
 from mangatl.imaging import crop_with_padding, decode_page
+from mangatl.inpaint.base import Inpainter
 from mangatl.models import Language, Page, SfxMode, TextKind, TextLine, TranslationRequest
 from mangatl.ocr.base import Ocr
 from mangatl.pipeline import cache
@@ -53,6 +54,7 @@ class Stages:
     translator: Translator
     translator_name: str
     exporter: Exporter
+    inpainter: Inpainter | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,7 +81,7 @@ def run_job(job: Job, stages: Stages) -> JobResult:
     if pending:
         return JobResult(JobStatus.PENDING, len(pages), pending_pages=pending)
     overflowed: dict[int, tuple[int, ...]] = {}
-    stages.exporter.write(_render_all(pages, job, overflowed), job.destination)
+    stages.exporter.write(_render_all(pages, job, stages, overflowed), job.destination)
     return JobResult(JobStatus.COMPLETED, len(pages), overflowed=overflowed)
 
 
@@ -156,7 +158,10 @@ def _translate(
 
 
 def _render_all(
-    pages: list[cache.PageCache], job: Job, overflowed: dict[int, tuple[int, ...]]
+    pages: list[cache.PageCache],
+    job: Job,
+    stages: Stages,
+    overflowed: dict[int, tuple[int, ...]],
 ) -> Iterator[RenderedPage]:
     for page, cached in zip(open_pages(job.source), pages, strict=True):
         items = [
@@ -164,7 +169,7 @@ def _render_all(
             for bubble in cached.bubbles
             if _wanted(bubble, job) and bubble.translation
         ]
-        result = render_page(decode_page(page), items, sfx=job.sfx)
+        result = render_page(decode_page(page), items, sfx=job.sfx, inpainter=stages.inpainter)
         if result.overflowed:
             overflowed[page.index] = result.overflowed
         yield RenderedPage(f"{page.index + 1:04d}.jpg", result.image)
