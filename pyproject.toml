@@ -26,6 +26,9 @@ mangatl = "mangatl.cli:app"
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+mangatl = ["render/fonts/*"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 markers = ["integration: butuh model terunduh (jaringan atau cache Hugging Face)"]

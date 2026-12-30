@@ -1,0 +1,159 @@
+import numpy as np
+from PIL import Image, ImageDraw, ImageFont
+
+from mangatl.models import Box, BubbleText
+from mangatl.render import render_page
+from mangatl.render.erase import erase_text
+from mangatl.render.page import text_rect
+from tests.synthetic import BUBBLES, bubble_page
+
+TEXT_BOXES = (Box(80, 138, 184, 203), Box(338, 562, 462, 630))
+ITEMS = [
+    BubbleText(Box(*bubble.box), text_box)
+    for bubble, text_box in zip(BUBBLES, TEXT_BOXES, strict=True)
+]
+WHITE_THRESHOLD = 240
+
+
+def region_of(image: Image.Image, box: Box) -> np.ndarray:
+    return np.asarray(image.crop((box.x0, box.y0, box.x1, box.y1)))
+
+
+def test_erase_clears_original_text_but_keeps_the_outline() -> None:
+    page = bubble_page()
+    before = np.asarray(page).copy()
+    color = erase_text(page, ITEMS[0])
+    assert color == (255, 255, 255)
+    assert region_of(page, ITEMS[0].text).min() >= WHITE_THRESHOLD
+    outline_pixel = (150, 101)
+    assert page.getpixel(outline_pixel) == tuple(before[101, 150])
+
+
+def test_erase_uses_dark_background_color() -> None:
+    page = Image.new("RGB", (200, 200), (20, 20, 20))
+    item = BubbleText(Box(10, 10, 190, 190), Box(60, 60, 140, 140))
+    assert erase_text(page, item) == (20, 20, 20)
+
+
+def test_render_writes_new_text_only_inside_the_bubbles() -> None:
+    original = bubble_page()
+    result = render_page(original, [(ITEMS[0], "Aku tidak tahu"), (ITEMS[1], "Apa itu tadi?!")])
+    assert result.overflowed == ()
+    after, before = np.asarray(result.image), np.asarray(original)
+    mask = np.ones(after.shape[:2], dtype=bool)
+    for item in ITEMS:
+        mask[item.bubble.y0 : item.bubble.y1, item.bubble.x0 : item.bubble.x1] = False
+    assert np.array_equal(after[mask], before[mask])
+    for item in ITEMS:
+        assert (region_of(result.image, text_rect(original, item)) < 80).sum() > 100
+
+
+def test_render_does_not_modify_the_input_image() -> None:
+    original = bubble_page()
+    snapshot = np.asarray(original).copy()
+    render_page(original, [(ITEMS[0], "Halo")])
+    assert np.array_equal(np.asarray(original), snapshot)
+
+
+def test_overflowing_text_is_reported_by_index() -> None:
+    result = render_page(bubble_page(), [(ITEMS[0], "Halo"), (ITEMS[1], "kata " * 400)])
+    assert result.overflowed == (1,)
+
+
+def test_text_is_white_on_dark_background() -> None:
+    page = Image.new("RGB", (300, 300), (20, 20, 20))
+    item = BubbleText(Box(10, 10, 290, 290), Box(80, 120, 220, 180))
+    result = render_page(page, [(item, "Gelap")])
+    assert (np.asarray(result.image) > 200).sum() > 100
+
+
+PAPER = (232, 214, 176)
+PAPER_TOLERANCE = 12
+
+
+def paper_bubble_with_hugging_text() -> tuple[Image.Image, BubbleText]:
+    """Balon kertas tua bergaris tebal; kotak teks menempel ke garis tepi (kasus komik nyata)."""
+    page = Image.new("RGB", (300, 200), (90, 60, 50))
+    draw = ImageDraw.Draw(page)
+    draw.rectangle((20, 20, 279, 179), fill=PAPER, outline=(0, 0, 0), width=6)
+    font = ImageFont.load_default(size=30)
+    draw.text((34, 60), "HELLO THERE", fill=(10, 10, 10), font=font)
+    return page, BubbleText(Box(20, 20, 280, 180), Box(28, 28, 272, 172))
+
+
+def test_erase_fill_matches_paper_even_when_text_box_touches_outline() -> None:
+    page, item = paper_bubble_with_hugging_text()
+    color = erase_text(page, item)
+    assert all(abs(c - p) <= PAPER_TOLERANCE for c, p in zip(color, PAPER, strict=True))
+    inner = np.asarray(page.crop((30, 30, 270, 170))).astype(int)
+    assert np.abs(inner - np.array(PAPER)).max() <= PAPER_TOLERANCE
+
+
+def test_erase_touches_only_ink_not_the_whole_box() -> None:
+    page, item = paper_bubble_with_hugging_text()
+    marker = (150, 160)
+    page.putpixel(marker, (200, 190, 150))
+    erase_text(page, item)
+    assert page.getpixel(marker) == (200, 190, 150)
+
+
+def test_erase_keeps_bubble_outline_and_outside() -> None:
+    page, item = paper_bubble_with_hugging_text()
+    before = np.asarray(page).copy()
+    erase_text(page, item)
+    after = np.asarray(page)
+    assert np.array_equal(after[:24, :], before[:24, :])
+    assert np.array_equal(after[:, :24], before[:, :24])
+
+
+def elliptical_bubble_on_art() -> tuple[Image.Image, BubbleText]:
+    """Balon elips di atas gambar panel bergaris; kotak teks menjangkau sudut kotak balon."""
+    page = Image.new("RGB", (320, 220), PAPER)
+    draw = ImageDraw.Draw(page)
+    for x in range(0, 320, 8):
+        draw.line((x, 0, x, 220), fill=(30, 30, 30), width=3)
+    draw.ellipse((20, 20, 299, 199), fill=PAPER, outline=(0, 0, 0), width=6)
+    draw.text((70, 90), "HELLO THERE", fill=(10, 10, 10), font=ImageFont.load_default(size=26))
+    return page, BubbleText(Box(20, 20, 300, 200), Box(26, 26, 294, 194))
+
+
+def test_erase_keeps_outline_and_art_outside_an_elliptical_bubble() -> None:
+    page, item = elliptical_bubble_on_art()
+    before = np.asarray(page).copy()
+    outside = np.ones(before.shape[:2], dtype=bool)
+    yy, xx = np.mgrid[: before.shape[0], : before.shape[1]]
+    inside = ((xx - 159.5) / 134) ** 2 + ((yy - 109.5) / 84) ** 2 <= 1
+    outside &= ~inside
+    erase_text(page, item)
+    after = np.asarray(page)
+    assert np.array_equal(after[outside], before[outside])
+    text_area = after[85:125, 70:250].astype(int)
+    assert np.abs(text_area - np.array(PAPER)).max() <= PAPER_TOLERANCE
+
+
+def test_erase_works_when_the_bubble_box_clips_the_outline() -> None:
+    page, item = elliptical_bubble_on_art()
+    clipped = BubbleText(Box(20, 20, 300, 150), Box(26, 26, 294, 145))
+    before = np.asarray(page).copy()
+    erase_text(page, clipped)
+    after = np.asarray(page)
+    text_area = after[85:125, 70:250].astype(int)
+    assert np.abs(text_area - np.array(PAPER)).max() <= PAPER_TOLERANCE
+    assert np.array_equal(after[20:40, 20:60], before[20:40, 20:60])
+
+
+def test_halftone_caption_with_dark_median_is_treated_as_light_paper() -> None:
+    """Narasi merah muda bertitik halftone: median kecerahan < 128 tetapi teksnya gelap."""
+    page = Image.new("RGB", (400, 120), (200, 110, 110))
+    pixels = np.asarray(page).copy()
+    pixels[::2, ::2] = (150, 70, 70)
+    pixels[1::2, 1::2] = (150, 70, 70)
+    page = Image.fromarray(pixels)
+    ImageDraw.Draw(page).text(
+        (20, 30), "IT WAS A SIMPLE LIFE", fill=(15, 10, 10), font=ImageFont.load_default(size=40)
+    )
+    item = BubbleText(Box(0, 0, 400, 120), Box(10, 20, 390, 100))
+    red, green, blue = erase_text(page, item)
+    assert 0.299 * red + 0.587 * green + 0.114 * blue > 90
+    remaining = np.asarray(page)[25:85, 20:380].astype(float) @ np.array([0.299, 0.587, 0.114])
+    assert remaining.min() > 60

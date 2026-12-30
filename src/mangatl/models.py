@@ -46,6 +46,21 @@ class Box:
     def area(self) -> int:
         return self.width * self.height
 
+    @property
+    def center(self) -> tuple[float, float]:
+        return ((self.x0 + self.x1) / 2, (self.y0 + self.y1) / 2)
+
+    def contains(self, x: float, y: float) -> bool:
+        """True jika titik (x, y) ada di dalam kotak."""
+        return self.x0 <= x < self.x1 and self.y0 <= y < self.y1
+
+    def union(self, other: "Box") -> "Box":
+        """Kotak terkecil yang memuat kedua kotak."""
+        return Box(
+            min(self.x0, other.x0), min(self.y0, other.y0),
+            max(self.x1, other.x1), max(self.y1, other.y1),
+        )  # fmt: skip
+
 
 @dataclass(frozen=True, slots=True)
 class Region:
@@ -79,3 +94,15 @@ class TranslationRequest:
     lines: tuple[TextLine, ...]
     context: tuple[str, ...]
     glossary: Mapping[str, str]
+
+
+@dataclass(frozen=True, slots=True)
+class BubbleText:
+    """Satu balon beserta area teksnya, satuan yang diterjemahkan dan digambar ulang.
+
+    ``bubble`` adalah area balon. ``text`` adalah gabungan kotak teks di dalamnya.
+    Jika balon tidak terdeteksi, keduanya sama.
+    """
+
+    bubble: Box
+    text: Box
