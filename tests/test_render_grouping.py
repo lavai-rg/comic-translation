@@ -1,4 +1,4 @@
-from mangatl.models import Box, BubbleText, Region, RegionKind
+from mangatl.models import Box, BubbleText, Region, RegionKind, TextKind
 from mangatl.render.grouping import group_regions, reading_order
 
 
@@ -23,8 +23,20 @@ def test_text_without_bubble_becomes_its_own_bubble() -> None:
     assert items == [BubbleText(Box(400, 400, 450, 450), Box(400, 400, 450, 450))]
 
 
-def test_free_text_and_empty_bubbles_are_ignored() -> None:
-    assert group_regions([region(F, 0, 0, 50, 50), region(B, 200, 200, 300, 300)]) == []
+def test_empty_bubbles_are_ignored() -> None:
+    assert group_regions([region(B, 200, 200, 300, 300)]) == []
+
+
+def test_free_text_outside_bubbles_becomes_a_free_item() -> None:
+    items = group_regions([region(F, 0, 0, 50, 50), region(B, 200, 200, 300, 300)])
+    assert items == [BubbleText(Box(0, 0, 50, 50), Box(0, 0, 50, 50), TextKind.FREE)]
+
+
+def test_free_text_inside_a_bubble_merges_into_that_bubble() -> None:
+    items = group_regions(
+        [region(B, 0, 0, 200, 200), region(T, 20, 20, 80, 80), region(F, 100, 100, 180, 180)]
+    )
+    assert items == [BubbleText(Box(0, 0, 200, 200), Box(20, 20, 180, 180))]
 
 
 def test_text_goes_to_the_smallest_bubble_containing_its_center() -> None:

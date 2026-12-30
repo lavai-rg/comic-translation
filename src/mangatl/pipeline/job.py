@@ -10,7 +10,7 @@ from mangatl.detect.base import Detector
 from mangatl.errors import TranslationPendingError
 from mangatl.exporters.base import Exporter, RenderedPage
 from mangatl.imaging import crop_with_padding, decode_page
-from mangatl.models import Language, Page, TextLine, TranslationRequest
+from mangatl.models import Language, Page, SfxMode, TextKind, TextLine, TranslationRequest
 from mangatl.ocr.base import Ocr
 from mangatl.pipeline import cache
 from mangatl.render import group_regions, reading_order, render_page
@@ -40,6 +40,7 @@ class Job:
     work_dir: Path
     language: Language
     glossary: Mapping[str, str] = field(default_factory=dict)
+    sfx: SfxMode = SfxMode.AUTO
 
 
 @dataclass(frozen=True, slots=True)
@@ -100,6 +101,7 @@ def _analyze(page: Page, job: Job, stages: Stages) -> cache.PageCache:
         cache.CachedBubble(
             bubble=(g.bubble.x0, g.bubble.y0, g.bubble.x1, g.bubble.y1),
             text=(g.text.x0, g.text.y0, g.text.x1, g.text.y1),
+            kind=g.kind,
             source=text,
         )
         for g, text in zip(groups, texts, strict=True)
@@ -111,36 +113,46 @@ def _analyze(page: Page, job: Job, stages: Stages) -> cache.PageCache:
     return analyzed
 
 
+def _wanted(bubble: cache.CachedBubble, job: Job) -> bool:
+    return bubble.kind is TextKind.BUBBLE or job.sfx is not SfxMode.SKIP
+
+
 def _translate_all(pages: list[cache.PageCache], job: Job, stages: Stages) -> tuple[int, ...]:
     pending: list[int] = []
     context: list[str] = []
     for index, page in enumerate(pages):
-        translations = page.translations_for(stages.translator_name)
-        if translations is None and page.bubbles:
-            translations = _translate_page(index, page, context, job, stages)
-        if translations is None and page.bubbles:
-            pending.append(index)
-            continue
-        context = (context + list(translations or []))[-CONTEXT_LINES:]
+        page.use_translator(stages.translator_name)
+        missing = [b for b in page.bubbles if _wanted(b, job) and b.translation is None]
+        if missing:
+            if not _translate(missing, _request(missing, context, job), stages.translator):
+                pending.append(index)
+                continue
+            cache.save(cache.cache_path(job.work_dir, index), page)
+        done = [b.translation for b in page.bubbles if b.kind is TextKind.BUBBLE and b.translation]
+        context = (context + done)[-CONTEXT_LINES:]
     return tuple(pending)
 
 
-def _translate_page(
-    index: int, page: cache.PageCache, context: list[str], job: Job, stages: Stages
-) -> list[str] | None:
-    request = TranslationRequest(
+def _request(missing: list[cache.CachedBubble], context: list[str], job: Job) -> TranslationRequest:
+    return TranslationRequest(
         source=job.language,
-        lines=tuple(TextLine(i, bubble.source) for i, bubble in enumerate(page.bubbles)),
+        lines=tuple(TextLine(i, b.source, b.kind) for i, b in enumerate(missing)),
         context=tuple(context),
         glossary=job.glossary,
     )
+
+
+def _translate(
+    missing: list[cache.CachedBubble], request: TranslationRequest, translator: Translator
+) -> bool:
+    """Isi terjemahan ``missing``. False jika penerjemah menunggu terjemahan manual."""
     try:
-        translations = list(stages.translator.translate(request))
+        translations = translator.translate(request)
     except TranslationPendingError:
-        return None
-    page.translator, page.translations = stages.translator_name, translations
-    cache.save(cache.cache_path(job.work_dir, index), page)
-    return translations
+        return False
+    for bubble, translation in zip(missing, translations, strict=True):
+        bubble.translation = translation
+    return True
 
 
 def _render_all(
@@ -148,10 +160,11 @@ def _render_all(
 ) -> Iterator[RenderedPage]:
     for page, cached in zip(open_pages(job.source), pages, strict=True):
         items = [
-            (bubble.to_bubble_text(), translation)
-            for bubble, translation in zip(cached.bubbles, cached.translations or [], strict=True)
+            (bubble.to_bubble_text(), bubble.translation)
+            for bubble in cached.bubbles
+            if _wanted(bubble, job) and bubble.translation
         ]
-        result = render_page(decode_page(page), items)
+        result = render_page(decode_page(page), items, sfx=job.sfx)
         if result.overflowed:
             overflowed[page.index] = result.overflowed
         yield RenderedPage(f"{page.index + 1:04d}.jpg", result.image)

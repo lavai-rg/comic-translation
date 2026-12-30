@@ -7,22 +7,24 @@ from pathlib import Path
 
 from pydantic import BaseModel, ValidationError
 
-from mangatl.models import Box, BubbleText
+from mangatl.models import Box, BubbleText, TextKind
 
-CACHE_VERSION = 1
+CACHE_VERSION = 2
 
 BoxTuple = tuple[int, int, int, int]
 
 
 class CachedBubble(BaseModel):
-    """Satu balon berteks hasil OCR."""
+    """Satu balon atau teks bebas hasil OCR, beserta terjemahannya bila sudah ada."""
 
     bubble: BoxTuple
     text: BoxTuple
+    kind: TextKind = TextKind.BUBBLE
     source: str
+    translation: str | None = None
 
     def to_bubble_text(self) -> BubbleText:
-        return BubbleText(Box(*self.bubble), Box(*self.text))
+        return BubbleText(Box(*self.bubble), Box(*self.text), self.kind)
 
 
 class PageCache(BaseModel):
@@ -33,13 +35,14 @@ class PageCache(BaseModel):
     ocr: str
     bubbles: list[CachedBubble]
     translator: str | None = None
-    translations: list[str] | None = None
 
-    def translations_for(self, translator: str) -> list[str] | None:
-        """Terjemahan tersimpan jika dibuat oleh ``translator`` dan jumlahnya cocok."""
-        if self.translator != translator or self.translations is None:
-            return None
-        return self.translations if len(self.translations) == len(self.bubbles) else None
+    def use_translator(self, translator: str) -> None:
+        """Buang terjemahan dari penerjemah lain supaya diterjemahkan ulang oleh ``translator``."""
+        if self.translator == translator:
+            return
+        self.translator = translator
+        for bubble in self.bubbles:
+            bubble.translation = None
 
 
 def page_hash(data: bytes) -> str:

@@ -13,7 +13,7 @@ from mangatl.config import load_env
 from mangatl.detect import detectors
 from mangatl.errors import MangaTlError
 from mangatl.exporters import exporters
-from mangatl.models import Language
+from mangatl.models import Language, SfxMode
 from mangatl.ocr import AUTO, choose_ocr, manga_ocr, ocr_engines
 from mangatl.pipeline import Job, JobResult, JobStatus, Stages, run_job
 from mangatl.sources import sources
@@ -60,6 +60,13 @@ def translate(
     ocr: Annotated[
         str, typer.Option(help="Mesin OCR. auto: manga-ocr untuk Jepang bila terpasang.")
     ] = AUTO,
+    sfx: Annotated[
+        SfxMode,
+        typer.Option(
+            help="Efek suara: auto (ganti jika latar polos, label jika di atas gambar), "
+            "label, atau skip."
+        ),
+    ] = SfxMode.AUTO,
     output_format: Annotated[str, typer.Option("--format", help="Format keluaran.")] = "cbz",
     output: Annotated[Path | None, typer.Option(help="Lokasi hasil.")] = None,
     glossary: Annotated[
@@ -88,7 +95,7 @@ def translate(
             translator_name=translator,
             exporter=exporter,
         )
-        job = Job(source, destination, cache_dir, _LANGUAGES[language], terms)
+        job = Job(source, destination, cache_dir, _LANGUAGES[language], terms, sfx)
         result = run_job(job, stages)
     except MangaTlError as error:
         typer.echo(f"Gagal: {error}", err=True)

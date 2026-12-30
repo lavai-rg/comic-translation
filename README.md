@@ -64,6 +64,7 @@ Hasil bawaan disimpan di sebelah file masukan dengan akhiran `.id.cbz`, misalnya
 | `--from en\|ja` | Bahasa sumber. Untuk `ja`, urutan baca kanan ke kiri. |
 | `--translator NAMA` | `gemini` (bawaan), `anthropic`, `openai`, `groq`, `openrouter`, `deepseek`, `kiro` |
 | `--ocr NAMA` | `auto` (bawaan): `manga-ocr` untuk Jepang bila terpasang, selain itu `gemini-vision` (butuh `GEMINI_API_KEY`) |
+| `--sfx auto\|label\|skip` | Teks di luar balon (efek suara, papan nama). `auto`: diganti bila latarnya polos, diberi label bergaris tepi putih bila di atas gambar. `label`: selalu label. `skip`: diabaikan. |
 | `--format cbz\|folder` | Format hasil |
 | `--output PATH` | Lokasi hasil |
 | `--glossary FILE` | JSON `{"istilah asli": "terjemahan"}`, misalnya nama karakter |

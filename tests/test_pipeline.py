@@ -11,7 +11,15 @@ from PIL import Image
 
 from mangatl.errors import TranslationError
 from mangatl.exporters import exporters
-from mangatl.models import Box, Language, Region, RegionKind, TranslationRequest
+from mangatl.models import (
+    Box,
+    Language,
+    Region,
+    RegionKind,
+    SfxMode,
+    TextKind,
+    TranslationRequest,
+)
 from mangatl.pipeline import Job, JobStatus, Stages, run_job
 from mangatl.translate.file import FileTranslator
 from tests.synthetic import BUBBLES, bubble_page
@@ -172,6 +180,36 @@ def test_changed_page_content_invalidates_cache(tmp_path: Path) -> None:
     ocr = FakeOcr()
     run_job(job(tmp_path, source=source), stages(FakeTranslator(), ocr))
     assert ocr.calls == 1
+
+
+class SfxDetector(FakeDetector):
+    def detect(self, image: Image.Image) -> list[Region]:
+        return [*super().detect(image), Region(RegionKind.TEXT_FREE, Box(20, 400, 200, 480), 0.9)]
+
+
+# Urutan baca: balon atas, teks bebas (tengah), balon bawah.
+SFX_OCR = FakeOcr(("I DON'T KNOW", "KRAK", "WHAT IS THAT?!"))
+
+
+def test_free_text_is_translated_as_sfx(tmp_path: Path) -> None:
+    translator = FakeTranslator()
+    run_job(job(tmp_path), stages(translator, SFX_OCR, SfxDetector()))
+    lines = translator.requests[0].lines
+    assert [(line.text, line.kind) for line in lines] == [
+        ("I DON'T KNOW", TextKind.BUBBLE),
+        ("KRAK", TextKind.FREE),
+        ("WHAT IS THAT?!", TextKind.BUBBLE),
+    ]
+
+
+def test_sfx_skip_neither_translates_nor_renders_free_text(tmp_path: Path) -> None:
+    translator = FakeTranslator()
+    run_job(job(tmp_path, sfx=SfxMode.SKIP), stages(translator, SFX_OCR, SfxDetector()))
+    assert all(line.kind is TextKind.BUBBLE for r in translator.requests for line in r.lines)
+
+    later = FakeTranslator()
+    run_job(job(tmp_path), stages(later, FakeOcr(), SfxDetector()))
+    assert [[line.text for line in r.lines] for r in later.requests] == [["KRAK"], ["KRAK"]]
 
 
 def test_overflow_is_reported_per_page(tmp_path: Path) -> None:

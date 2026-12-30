@@ -5,14 +5,17 @@ from dataclasses import dataclass
 
 from PIL import Image, ImageDraw
 
-from mangatl.models import Box, BubbleText
-from mangatl.render.erase import Color, erase_area, erase_text
+from mangatl.models import Box, BubbleText, SfxMode, TextKind
+from mangatl.render.erase import Color, erase_area, erase_text, is_plain_background
 from mangatl.render.fonts import font_for_size, measure
 from mangatl.render.layout import TextLayout, fit_text
 
 INNER_RATIO = 0.7
+FREE_WIDEN = 4
 BUBBLE_INSET = 8
 _DARK_LUMA = 128
+_MIN_STROKE = 2
+_STROKE_RATIO = 0.12
 _BLACK: Color = (0, 0, 0)
 _WHITE: Color = (255, 255, 255)
 
@@ -33,6 +36,8 @@ def text_rect(image: Image.Image, item: BubbleText) -> Box:
     balon. Pusat vertikal tetap di area teks asli, bukan pusat kotak balon yang ikut memuat ekor.
     """
     base = erase_area(image, item)
+    if item.kind is TextKind.FREE:
+        return _widen_free(image, base)
     if item.bubble == item.text:
         return base
     inner = Box(
@@ -47,6 +52,17 @@ def text_rect(image: Image.Image, item: BubbleText) -> Box:
     height = max(base.height, min(round(INNER_RATIO * item.bubble.height), int(room)))
     y0 = round(center_y - height / 2)
     return Box(x0, y0, x0 + width, y0 + height)
+
+
+def _widen_free(image: Image.Image, base: Box) -> Box:
+    """Lebarkan kolom teks bebas yang tinggi (teks vertikal) agar label mendatar terbaca.
+
+    Lebar baru maksimal ``FREE_WIDEN`` kali lebar asli dan tidak melebihi tingginya,
+    berpusat di kolom asli lalu digeser agar tetap di dalam halaman.
+    """
+    width = min(max(base.width, base.height), FREE_WIDEN * base.width, image.width)
+    x0 = _clamp_start(round(base.center[0] - width / 2), 0, image.width - width)
+    return Box(x0, base.y0, x0 + width, base.y1)
 
 
 def _clamp_start(value: int, low: int, high: int) -> int:
@@ -90,23 +106,45 @@ def _intersects(first: Box, second: Box) -> bool:
     )  # fmt: skip
 
 
-def render_page(image: Image.Image, items: Sequence[tuple[BubbleText, str]]) -> RenderResult:
-    """Salin ``image``, hapus teks semua balon, lalu tulis terjemahannya.
+def render_page(
+    image: Image.Image,
+    items: Sequence[tuple[BubbleText, str]],
+    *,
+    sfx: SfxMode = SfxMode.AUTO,
+) -> RenderResult:
+    """Salin ``image``, hapus teks yang akan diganti, lalu tulis terjemahannya.
 
-    Semua balon dihapus dulu sebelum ada teks yang ditulis, supaya penghapusan balon yang
+    Teks bebas (``TextKind.FREE``) diganti hanya jika latarnya polos dan ``sfx`` adalah
+    ``AUTO``. Selain itu teks aslinya dibiarkan dan terjemahan ditulis sebagai label bergaris
+    tepi putih, supaya gambar di bawahnya tidak rusak. Item dengan ``sfx`` ``SKIP`` diabaikan.
+
+    Semua penghapusan dilakukan sebelum ada teks yang ditulis, supaya penghapusan balon yang
     menempel tidak menghapus terjemahan balon lain. Gambar masukan tidak diubah. Teks yang
     tidak muat tetap ditulis pada ukuran terkecil dan indeksnya dilaporkan di ``overflowed``.
     """
     canvas = image.convert("RGB")
-    bubbles = [item for item, _ in items]
-    backgrounds = [erase_text(canvas, item) for item in bubbles]
-    rects = layout_rects(canvas, bubbles)
+    selected = [
+        (index, item, text)
+        for index, (item, text) in enumerate(items)
+        if item.kind is TextKind.BUBBLE or sfx is not SfxMode.SKIP
+    ]
+    labels = {
+        index
+        for index, item, _ in selected
+        if item.kind is TextKind.FREE
+        and (sfx is SfxMode.LABEL or not is_plain_background(canvas, item.text))
+    }
+    backgrounds = {
+        index: erase_text(canvas, item) for index, item, _ in selected if index not in labels
+    }
+    rects = layout_rects(canvas, [item for _, item, _ in selected])
     overflowed: list[int] = []
-    for index, ((_, translation), rect, background) in enumerate(
-        zip(items, rects, backgrounds, strict=True)
-    ):
+    for (index, _, translation), rect in zip(selected, rects, strict=True):
         layout = fit_text(translation, measure, rect.width, rect.height)
-        _draw(canvas, rect, layout, _text_color(background))
+        if index in labels:
+            _draw(canvas, rect, layout, _BLACK, outline=_WHITE)
+        else:
+            _draw(canvas, rect, layout, _text_color(backgrounds[index]))
         if not layout.fits:
             overflowed.append(index)
     return RenderResult(canvas, tuple(overflowed))
@@ -118,10 +156,21 @@ def _text_color(background: Color) -> Color:
     return _WHITE if luma < _DARK_LUMA else _BLACK
 
 
-def _draw(canvas: Image.Image, rect: Box, layout: TextLayout, color: Color) -> None:
+def _draw(
+    canvas: Image.Image, rect: Box, layout: TextLayout, color: Color, outline: Color | None = None
+) -> None:
     font = font_for_size(layout.font_size)
     pitch = layout.font_size * layout.line_spacing
     top = rect.center[1] - len(layout.lines) * pitch / 2
+    stroke = max(_MIN_STROKE, round(layout.font_size * _STROKE_RATIO)) if outline else 0
     draw = ImageDraw.Draw(canvas)
     for number, line in enumerate(layout.lines):
-        draw.text((rect.center[0], top + number * pitch), line, font=font, fill=color, anchor="ma")
+        draw.text(
+            (rect.center[0], top + number * pitch),
+            line,
+            font=font,
+            fill=color,
+            anchor="ma",
+            stroke_width=stroke,
+            stroke_fill=outline,
+        )

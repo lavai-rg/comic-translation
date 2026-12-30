@@ -2,26 +2,30 @@
 
 from collections.abc import Sequence
 
-from mangatl.models import Box, BubbleText, Region, RegionKind
+from mangatl.models import Box, BubbleText, Region, RegionKind, TextKind
 
 _BAND_RATIO = 0.15
 
 
 def group_regions(regions: Sequence[Region]) -> list[BubbleText]:
-    """Kelompokkan teks dalam balon ke balon terkecil yang memuat pusat teksnya.
+    """Kelompokkan teks ke balon terkecil yang memuat pusat teksnya.
 
-    Beberapa kotak teks dalam satu balon digabung menjadi satu. Teks tanpa balon menjadi
-    balon sendiri. Balon tanpa teks dan teks di luar balon (``TEXT_FREE``) diabaikan.
+    Beberapa kotak teks dalam satu balon digabung menjadi satu. Teks balon tanpa balon
+    terdeteksi menjadi balon sendiri. Teks bebas (``TEXT_FREE``) di luar balon menjadi item
+    ``TextKind.FREE``. Balon tanpa teks diabaikan.
     """
     bubbles = [r.box for r in regions if r.kind is RegionKind.BUBBLE]
     merged: dict[Box, Box] = {}
     standalone: list[BubbleText] = []
-    for text in (r.box for r in regions if r.kind is RegionKind.TEXT_BUBBLE):
-        bubble = _smallest_containing(bubbles, text)
-        if bubble is None:
-            standalone.append(BubbleText(text, text))
-        else:
-            merged[bubble] = merged[bubble].union(text) if bubble in merged else text
+    for region in regions:
+        if region.kind is RegionKind.BUBBLE:
+            continue
+        bubble = _smallest_containing(bubbles, region.box)
+        if bubble is not None:
+            merged[bubble] = merged[bubble].union(region.box) if bubble in merged else region.box
+            continue
+        kind = TextKind.FREE if region.kind is RegionKind.TEXT_FREE else TextKind.BUBBLE
+        standalone.append(BubbleText(region.box, region.box, kind))
     return [BubbleText(bubble, text) for bubble, text in merged.items()] + standalone
 
 

@@ -19,6 +19,9 @@ _DARK_PAPER_PERCENTILE = 10
 _LUMA = np.array([0.299, 0.587, 0.114])
 _OUTLINE_GUARD = 9
 _INK, _OUTSIDE, _INSIDE = 255, 128, 64
+_RING_GAP = 3
+_RING_WIDTH = 10
+_PLAIN_MAX_INK = 0.02
 _GAP_CLOSE = 3
 _SEED_STEP = 6
 
@@ -82,6 +85,28 @@ def _fill_inside(mask: Image.Image, text: Box, bubble: Box) -> None:
             point = (x - bubble.x0 + 1, y - bubble.y0 + 1)
             if mask.getpixel(point) == 0:
                 ImageDraw.floodfill(mask, point, _INSIDE)
+
+
+def is_plain_background(image: Image.Image, box: Box) -> bool:
+    """True jika cincin di sekitar ``box`` hampir tanpa tinta (kertas polos, bukan gambar).
+
+    Isi kotak tidak bisa dipakai karena huruf dan garis gambar sama-sama tinta. Cincin
+    selebar ``_RING_WIDTH`` dimulai ``_RING_GAP`` piksel di luar kotak agar sisa huruf
+    yang sedikit keluar kotak tidak ikut terhitung.
+    """
+    whole = Box(0, 0, image.width, image.height)
+    outer = _clamp(_grow(box, _RING_GAP + _RING_WIDTH), whole)
+    inner = _clamp(_grow(box, _RING_GAP), whole)
+    pixels = np.asarray(image.convert("RGB").crop((outer.x0, outer.y0, outer.x1, outer.y1)))
+    ring = np.ones(pixels.shape[:2], dtype=bool)
+    ring[inner.y0 - outer.y0 : inner.y1 - outer.y0, inner.x0 - outer.x0 : inner.x1 - outer.x0] = (
+        False
+    )
+    if not ring.any():
+        return False
+    luma = pixels[ring].astype(np.float64) @ _LUMA
+    paper = float(np.percentile(luma, _PAPER_PERCENTILE))
+    return bool((np.abs(luma - paper) >= INK_CONTRAST).mean() <= _PLAIN_MAX_INK)
 
 
 def erase_area(image: Image.Image, item: BubbleText) -> Box:

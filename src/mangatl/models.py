@@ -25,6 +25,25 @@ class RegionKind(Enum):
     TEXT_FREE = "text_free"
 
 
+class TextKind(Enum):
+    """Jenis teks: di dalam balon/kotak narasi, atau bebas di atas gambar (SFX, tulisan latar)."""
+
+    BUBBLE = "bubble"
+    FREE = "free"
+
+
+class SfxMode(Enum):
+    """Perlakuan teks bebas (``TextKind.FREE``).
+
+    ``AUTO``: ganti jika latarnya polos, beri label jika di atas gambar.
+    ``LABEL``: selalu beri label tanpa menghapus aslinya. ``SKIP``: abaikan.
+    """
+
+    AUTO = "auto"
+    LABEL = "label"
+    SKIP = "skip"
+
+
 @dataclass(frozen=True, slots=True)
 class Box:
     """Kotak piksel: kiri-atas (x0, y0), kanan-bawah (x1, y1) dengan x1 dan y1 eksklusif."""
@@ -84,6 +103,7 @@ class TextLine:
 
     id: int
     text: str
+    kind: TextKind = TextKind.BUBBLE
 
 
 @dataclass(frozen=True, slots=True)
@@ -101,8 +121,9 @@ class BubbleText:
     """Satu balon beserta area teksnya, satuan yang diterjemahkan dan digambar ulang.
 
     ``bubble`` adalah area balon. ``text`` adalah gabungan kotak teks di dalamnya.
-    Jika balon tidak terdeteksi, keduanya sama.
+    Jika balon tidak terdeteksi, atau teksnya bebas (``TextKind.FREE``), keduanya sama.
     """
 
     bubble: Box
     text: Box
+    kind: TextKind = TextKind.BUBBLE
