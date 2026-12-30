@@ -10,7 +10,9 @@ from PIL import Image
 
 from mangatl.errors import SourceError, UnsupportedFormatError
 from mangatl.sources import open_pages, sources
+from mangatl.sources.djvu import DjvuSource, find_ddjvu
 from mangatl.sources.seven_zip import ListedEntry, SevenZipSource, find_seven_zip, parse_listing
+from mangatl.sources.tools import find_tool
 
 PageNames = list[str]
 
@@ -113,6 +115,23 @@ def build_epub(base: Path) -> Path:
     return write_epub(base / "komik.epub", [(name, ENTRIES[name]) for name in IMAGE_NAMES])
 
 
+def build_djvu(base: Path) -> Path:
+    ddjvu = find_ddjvu(os.environ)
+    if ddjvu is None:
+        pytest.skip("DjVuLibre tidak ditemukan (pasang DjVuLibre atau set MANGATL_DDJVU)")
+    tools = ddjvu.parent
+    pages = []
+    for color in (1, 2, 3):
+        ppm = base / f"{color}.ppm"
+        Image.new("RGB", (8, 8), (color, color, color)).save(ppm)
+        page = base / f"{color}.djvu"
+        subprocess.run([str(tools / "c44"), str(ppm), str(page)], check=True, capture_output=True)
+        pages.append(str(page))
+    path = base / "komik.djvu"
+    subprocess.run([str(tools / "djvm"), "-c", str(path), *pages], check=True, capture_output=True)
+    return path
+
+
 IMAGE_NAMES = ["1.png", "2.png", "10.png"]
 
 
@@ -122,6 +141,7 @@ BUILDERS: dict[str, Callable[[Path], Path]] = {
     "pdf": build_pdf,
     "archive-7z": build_cb7,
     "epub": build_epub,
+    "djvu": build_djvu,
 }
 EXPECTED_NAMES = {
     "folder": IMAGE_NAMES,
@@ -129,6 +149,7 @@ EXPECTED_NAMES = {
     "pdf": ["page-0001.png", "page-0002.png", "page-0003.png"],
     "archive-7z": IMAGE_NAMES,
     "epub": IMAGE_NAMES,
+    "djvu": ["page-0001.ppm", "page-0002.ppm", "page-0003.ppm"],
 }
 COLOR_TOLERANCE = 3
 
@@ -248,7 +269,7 @@ TESTDATA = Path(os.environ.get("MANGATL_TESTDATA", "/nonexistent"))
 
 
 @pytest.mark.integration
-@pytest.mark.parametrize("filename", ["msm008.cbr", "msm008.pdf", "msm008.epub"])
+@pytest.mark.parametrize("filename", ["msm008.cbr", "msm008.pdf", "msm008.epub", "msm008.djvu"])
 def test_real_comic_file_opens_and_decodes(filename: str) -> None:
     path = TESTDATA / filename
     if not path.is_file():
@@ -277,3 +298,42 @@ def test_epub_reference_outside_archive_is_rejected(tmp_path: Path) -> None:
     path = write_epub(tmp_path / "komik.epub", [("../../../../etc/passwd", 1)])
     with pytest.raises(SourceError):
         list(open_pages(path))
+
+
+def test_corrupt_djvu(tmp_path: Path) -> None:
+    if find_ddjvu(os.environ) is None:
+        pytest.skip("DjVuLibre tidak ditemukan")
+    path = tmp_path / "rusak.djvu"
+    path.write_bytes(b"bukan djvu")
+    with pytest.raises(SourceError, match="rusak"):
+        list(open_pages(path))
+
+
+def test_missing_ddjvu_gives_install_hint(tmp_path: Path) -> None:
+    path = tmp_path / "komik.djvu"
+    path.write_bytes(b"x")
+    with pytest.raises(SourceError, match="MANGATL_DDJVU"):
+        list(DjvuSource({"PATH": ""}).pages(path))
+
+
+def test_find_tool_prefers_override_then_path_then_windows_default(tmp_path: Path) -> None:
+    override = tmp_path / "custom" / "tool.exe"
+    override.parent.mkdir()
+    override.write_text("")
+    on_path = tmp_path / "bin" / "tool"
+    on_path.parent.mkdir()
+    on_path.write_text("")
+    on_path.chmod(0o755)
+    windows = tmp_path / "Program Files" / "Tool" / "tool.exe"
+    windows.parent.mkdir(parents=True)
+    windows.write_text("")
+    defaults = (Path("Program Files") / "Tool" / "tool.exe",)
+    env = {"OVERRIDE": str(override), "PATH": str(on_path.parent), "ProgramFiles": str(tmp_path)}
+
+    def find(values: dict[str, str]) -> Path | None:
+        return find_tool(values, "OVERRIDE", ("tool",), defaults)
+
+    assert find(env) == override
+    assert find({**env, "OVERRIDE": ""}) == on_path
+    assert find({"ProgramFiles": str(tmp_path)}) == windows
+    assert find({"OVERRIDE": str(tmp_path / "tidak-ada")}) is None

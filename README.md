@@ -10,7 +10,7 @@ Aplikasi baris perintah (CLI) yang menerjemahkan teks balon komik dan manga dari
 | PDF | Tanpa program tambahan |
 | CBR/RAR, CB7/7z | Butuh [7-Zip](https://www.7-zip.org) |
 | EPUB | Komik fixed-layout, urutan mengikuti spine |
-| DjVu | Belum didukung |
+| DjVu | Butuh [DjVuLibre](https://djvu.sourceforge.net) (`ddjvu` dan `djvused`) |
 
 Keluaran: `cbz` (bawaan) atau `folder` berisi JPEG.
 
@@ -27,6 +27,8 @@ pip install -e .
 ```
 
 Untuk CBR, pasang 7-Zip. Lokasi bawaan `C:\Program Files\7-Zip\7z.exe` dicari otomatis. Lokasi lain bisa diisi lewat `MANGATL_7Z`.
+
+Untuk DjVu, pasang DjVuLibre. Folder `DjVuLibre` di `C:\Program Files` atau `C:\Program Files (x86)` dicari otomatis. Lokasi lain bisa diisi lewat `MANGATL_DDJVU` (path lengkap `ddjvu.exe`, dengan `djvused.exe` di folder yang sama).
 
 ## Menyimpan API key
 
@@ -91,10 +93,10 @@ pytest
 ruff check . && ruff format --check . && mypy src tests
 ```
 
-Tes bertanda `integration` mengunduh model detektor (sekitar 44 MB) dari Hugging Face sekali. Tes CBR dan CB7 dilewati bila 7-Zip tidak ditemukan. Tes file komik nyata berjalan bila `MANGATL_TESTDATA` menunjuk folder berisi `msm008.cbr` dan `msm008.pdf`.
+Tes bertanda `integration` mengunduh model detektor (sekitar 44 MB) dari Hugging Face sekali. Tes CBR/CB7 dan DjVu dilewati bila 7-Zip atau DjVuLibre tidak ditemukan. Tes file komik nyata berjalan bila `MANGATL_TESTDATA` menunjuk folder berisi `msm008.cbr`, `msm008.pdf`, `msm008.epub`, dan `msm008.djvu`.
 
 ## Lisensi pihak ketiga
 
 - Detektor: [ogkalu/comic-text-and-bubble-detector](https://huggingface.co/ogkalu/comic-text-and-bubble-detector), Apache-2.0.
 - Font: Comic Neue Bold, SIL Open Font License 1.1 (`src/mangatl/render/fonts/OFL.txt`).
-- 7-Zip dipanggil sebagai program terpisah dan tidak didistribusikan bersama aplikasi ini.
+- 7-Zip dan DjVuLibre (GPL) dipanggil sebagai program terpisah dan tidak didistribusikan bersama aplikasi ini.

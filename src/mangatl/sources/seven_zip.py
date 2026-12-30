@@ -1,7 +1,5 @@
 """Sumber: arsip yang dibuka lewat program 7-Zip (CBR/RAR dan CB7/7z)."""
 
-import shutil
-import subprocess
 import tempfile
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
@@ -10,6 +8,7 @@ from pathlib import Path, PurePosixPath
 from mangatl.errors import SourceError
 from mangatl.models import Page
 from mangatl.sources import common
+from mangatl.sources.tools import find_tool, run_tool
 
 SUFFIXES = frozenset({".cbr", ".rar", ".cb7", ".7z"})
 TIMEOUT_SECONDS = 600
@@ -31,16 +30,7 @@ class ListedEntry:
 
 def find_seven_zip(env: Mapping[str, str]) -> Path | None:
     """Cari program 7-Zip: ``MANGATL_7Z``, lalu PATH, lalu lokasi bawaan Windows."""
-    override = env.get("MANGATL_7Z")
-    if override:
-        candidate = Path(override)
-        return candidate if candidate.is_file() else None
-    for name in _TOOL_NAMES:
-        found = shutil.which(name, path=env.get("PATH", ""))
-        if found:
-            return Path(found)
-    windows_default = Path(env.get("ProgramFiles", r"C:\Program Files")) / "7-Zip" / "7z.exe"
-    return windows_default if windows_default.is_file() else None
+    return find_tool(env, "MANGATL_7Z", _TOOL_NAMES, (Path("7-Zip") / "7z.exe",))
 
 
 def parse_listing(text: str) -> list[ListedEntry]:
@@ -76,7 +66,9 @@ class SevenZipSource:
         if tool is None:
             raise SourceError(_INSTALL_HINT)
         entries = parse_listing(
-            _run([str(tool), "l", "-slt", "-ba", "-sccUTF-8", "--", str(path)], path)
+            run_tool(
+                [str(tool), "l", "-slt", "-ba", "-sccUTF-8", "--", str(path)], path, TIMEOUT_SECONDS
+            )
         )
         originals = {e.name.replace("\\", "/"): e for e in entries if not e.is_folder}
         names = common.select_page_names(originals)
@@ -102,18 +94,7 @@ def _extract(tool: Path, archive: Path, listfile: Path, output: Path) -> None:
         str(tool), "x", f"-o{output}", "-y", "-bd", "-spd", "-scsUTF-8", f"-i@{listfile}",
         "--", str(archive),
     ]  # fmt: skip
-    _run(args, archive)
-
-
-def _run(args: Sequence[str], archive: Path) -> str:
-    try:
-        result = subprocess.run(args, capture_output=True, timeout=TIMEOUT_SECONDS, check=False)
-    except (OSError, subprocess.TimeoutExpired) as error:
-        raise SourceError(f"7-Zip gagal dijalankan untuk {archive.name}") from error
-    if result.returncode != 0:
-        detail = result.stderr.decode("utf-8", errors="replace").strip()[-200:]
-        raise SourceError(f"Arsip rusak atau tidak bisa dibuka: {archive.name}. {detail}")
-    return result.stdout.decode("utf-8", errors="replace")
+    run_tool(args, archive, TIMEOUT_SECONDS)
 
 
 def _read(output: Path, name: str) -> bytes:
