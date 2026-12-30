@@ -35,3 +35,11 @@ class TranslationError(MangaTlError):
 
 class TranslationPendingError(TranslationError):
     """Terjemahan belum lengkap dan menunggu diisi manual lewat file."""
+
+
+class ApiError(MangaTlError):
+    """Panggilan ke API jarak jauh gagal: jaringan, status HTTP, atau bentuk respons."""
+
+
+class OcrError(MangaTlError):
+    """OCR menghasilkan balasan yang tidak valid."""

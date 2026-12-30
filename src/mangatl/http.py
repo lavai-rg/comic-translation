@@ -8,7 +8,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
-from mangatl.errors import TranslationError
+from mangatl.errors import ApiError
 
 MAX_ATTEMPTS = 3
 TIMEOUT_SECONDS = 60.0
@@ -35,11 +35,11 @@ def post_json(
     dengan backoff eksponensial dan jitter.
 
     Raises:
-        TranslationError: skema bukan http/https, status 4xx lain, respons terlalu besar atau
+        ApiError: skema bukan http/https, status 4xx lain, respons terlalu besar atau
             bukan JSON, atau semua percobaan gagal. Pesan tidak memuat header (kunci API).
     """
     if urlparse(url).scheme not in {"http", "https"}:
-        raise TranslationError("URL harus memakai skema http atau https")
+        raise ApiError("URL harus memakai skema http atau https")
     request = Request(
         url,
         data=json.dumps(payload).encode(),
@@ -54,7 +54,7 @@ def post_json(
             return _send(request, timeout)
         except _Retryable as error:
             last_error = error
-    raise TranslationError(f"Permintaan gagal setelah {MAX_ATTEMPTS} percobaan: {last_error}")
+    raise ApiError(f"Permintaan gagal setelah {MAX_ATTEMPTS} percobaan: {last_error}")
 
 
 def _send(request: Request, timeout: float) -> object:
@@ -64,12 +64,12 @@ def _send(request: Request, timeout: float) -> object:
     except HTTPError as error:
         if error.code in _RETRY_STATUSES:
             raise _Retryable(f"HTTP {error.code}") from error
-        raise TranslationError(f"API menolak permintaan: HTTP {error.code}") from error
+        raise ApiError(f"API menolak permintaan: HTTP {error.code}") from error
     except (URLError, TimeoutError, ConnectionError) as error:
         raise _Retryable(f"jaringan: {error}") from error
     if len(body) > MAX_RESPONSE_BYTES:
-        raise TranslationError("Respons API terlalu besar")
+        raise ApiError("Respons API terlalu besar")
     try:
         return json.loads(body)
     except ValueError as error:
-        raise TranslationError("Respons API bukan JSON") from error
+        raise ApiError("Respons API bukan JSON") from error

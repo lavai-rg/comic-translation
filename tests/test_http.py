@@ -1,7 +1,7 @@
 import pytest
 
-from mangatl.errors import TranslationError
-from mangatl.translate.http import MAX_ATTEMPTS, post_json
+from mangatl.errors import ApiError
+from mangatl.http import MAX_ATTEMPTS, post_json
 from tests.fake_llm import fake_llm
 
 
@@ -23,25 +23,25 @@ def test_retries_transient_status_then_succeeds() -> None:
 
 def test_gives_up_after_bounded_attempts() -> None:
     with fake_llm(lambda _p, _b: (500, {})) as server:
-        with pytest.raises(TranslationError, match="HTTP 500"):
+        with pytest.raises(ApiError, match="HTTP 500"):
             post_json(server.url, {}, {}, sleep=lambda _s: None)
         assert len(server.requests) == MAX_ATTEMPTS
 
 
 def test_client_error_is_not_retried() -> None:
     with fake_llm(lambda _p, _b: (401, {"error": "kunci salah"})) as server:
-        with pytest.raises(TranslationError, match="HTTP 401"):
+        with pytest.raises(ApiError, match="HTTP 401"):
             post_json(server.url, {}, {}, sleep=lambda _s: None)
         assert len(server.requests) == 1
 
 
 def test_non_http_scheme_is_refused() -> None:
-    with pytest.raises(TranslationError, match="skema"):
+    with pytest.raises(ApiError, match="skema"):
         post_json("file:///etc/passwd", {}, {})
 
 
 def test_error_never_leaks_credentials() -> None:
     with fake_llm(lambda _p, _b: (401, {})) as server:
-        with pytest.raises(TranslationError) as info:
+        with pytest.raises(ApiError) as info:
             post_json(server.url, {"Authorization": "Bearer RAHASIA"}, {}, sleep=lambda _s: None)
         assert "RAHASIA" not in str(info.value)

@@ -4,10 +4,10 @@ from collections.abc import Mapping
 
 from pydantic import BaseModel, ValidationError
 
+from mangatl.config import require_env, setting
 from mangatl.errors import TranslationError
+from mangatl.http import post_json
 from mangatl.translate.base import Translator
-from mangatl.translate.config import require_env, setting
-from mangatl.translate.http import post_json
 from mangatl.translate.llm import LlmTranslator
 
 NAME = "anthropic"
