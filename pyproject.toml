@@ -18,6 +18,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+local-ocr = ["manga-ocr>=0.1.16"]
 dev = ["pytest>=8", "hypothesis>=6", "ruff>=0.5", "mypy>=1.10"]
 
 [project.scripts]
@@ -38,7 +39,7 @@ strict = true
 mypy_path = "src"
 
 [[tool.mypy.overrides]]
-module = ["onnxruntime.*", "pypdfium2.*"]
+module = ["onnxruntime.*", "pypdfium2.*", "manga_ocr.*"]
 ignore_missing_imports = true
 
 [tool.ruff]

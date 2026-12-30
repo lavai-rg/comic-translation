@@ -26,6 +26,15 @@ py -m venv .venv
 pip install -e .
 ```
 
+Untuk OCR Jepang lokal (gratis, tanpa API), pasang manga-ocr. Paket ini menarik torch dan transformers, total sekitar 1,5 GB:
+
+```bat
+pip install torch --index-url https://download.pytorch.org/whl/cpu
+pip install -e ".[local-ocr]"
+```
+
+Model OCR (sekitar 450 MB) diunduh sekali dari Hugging Face saat pertama dipakai.
+
 Untuk CBR, pasang 7-Zip. Lokasi bawaan `C:\Program Files\7-Zip\7z.exe` dicari otomatis. Lokasi lain bisa diisi lewat `MANGATL_7Z`.
 
 Untuk DjVu, pasang DjVuLibre. Folder `DjVuLibre` di `C:\Program Files` atau `C:\Program Files (x86)` dicari otomatis. Lokasi lain bisa diisi lewat `MANGATL_DDJVU` (path lengkap `ddjvu.exe`, dengan `djvused.exe` di folder yang sama).
@@ -54,7 +63,7 @@ Hasil bawaan disimpan di sebelah file masukan dengan akhiran `.id.cbz`, misalnya
 |---|---|
 | `--from en\|ja` | Bahasa sumber. Untuk `ja`, urutan baca kanan ke kiri. |
 | `--translator NAMA` | `gemini` (bawaan), `anthropic`, `openai`, `groq`, `openrouter`, `deepseek`, `kiro` |
-| `--ocr NAMA` | `gemini-vision` (bawaan, butuh `GEMINI_API_KEY`) |
+| `--ocr NAMA` | `auto` (bawaan): `manga-ocr` untuk Jepang bila terpasang, selain itu `gemini-vision` (butuh `GEMINI_API_KEY`) |
 | `--format cbz\|folder` | Format hasil |
 | `--output PATH` | Lokasi hasil |
 | `--glossary FILE` | JSON `{"istilah asli": "terjemahan"}`, misalnya nama karakter |
@@ -65,7 +74,7 @@ Perintah aman dijalankan ulang. Hasil OCR dan terjemahan per halaman disimpan di
 
 ### Penerjemah `kiro` (tanpa API terjemahan)
 
-1. Jalankan `mangatl translate komik.cbz --translator kiro`. OCR tetap memakai Gemini.
+1. Jalankan `mangatl translate komik.cbz --translator kiro`. Untuk manga Jepang dengan manga-ocr terpasang, langkah ini tidak butuh API key sama sekali.
 2. Perintah berhenti dengan kode keluar 3 dan menyebut lokasi `translations.json`.
 3. Isi setiap nilai kosong di file itu, secara manual atau dengan bantuan Kiro.
 4. Jalankan perintah yang sama lagi untuk menghasilkan CBZ.
@@ -98,5 +107,6 @@ Tes bertanda `integration` mengunduh model detektor (sekitar 44 MB) dari Hugging
 ## Lisensi pihak ketiga
 
 - Detektor: [ogkalu/comic-text-and-bubble-detector](https://huggingface.co/ogkalu/comic-text-and-bubble-detector), Apache-2.0.
+- OCR Jepang (opsional): [manga-ocr](https://github.com/kha-white/manga-ocr) dan model `kha-white/manga-ocr-base`, Apache-2.0.
 - Font: Comic Neue Bold, SIL Open Font License 1.1 (`src/mangatl/render/fonts/OFL.txt`).
 - 7-Zip dan DjVuLibre (GPL) dipanggil sebagai program terpisah dan tidak didistribusikan bersama aplikasi ini.

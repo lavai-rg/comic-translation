@@ -58,3 +58,20 @@ def test_when_it_fits_every_line_is_inside_the_box(text: str, width: int, height
         return
     assert all(fake_measure(line, layout.font_size) <= width for line in layout.lines)
     assert len(layout.lines) * layout.font_size * layout.line_spacing <= height
+
+
+def test_prefers_a_smaller_font_over_breaking_a_word() -> None:
+    layout = fit_text("mempermalukan", fake_measure, width=100, height=400)
+    assert layout.fits
+    assert layout.lines == ("mempermalukan",)
+
+
+def test_punctuation_stays_with_its_word() -> None:
+    layout = fit_text("Baik!", fake_measure, width=40, height=400)
+    assert layout.lines == ("Baik!",)
+
+
+def test_breaks_a_word_only_when_no_size_fits_whole_words() -> None:
+    layout = fit_text("abcdefghijklmnopqrstuvwxyz", fake_measure, width=60, height=400)
+    assert layout.fits
+    assert len(layout.lines) > 1

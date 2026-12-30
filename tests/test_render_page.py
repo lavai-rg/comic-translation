@@ -157,3 +157,19 @@ def test_halftone_caption_with_dark_median_is_treated_as_light_paper() -> None:
     assert 0.299 * red + 0.587 * green + 0.114 * blue > 90
     remaining = np.asarray(page)[25:85, 20:380].astype(float) @ np.array([0.299, 0.587, 0.114])
     assert remaining.min() > 60
+
+
+def test_text_rect_uses_bubble_width_for_narrow_vertical_text() -> None:
+    page = Image.new("RGB", (400, 600), (255, 255, 255))
+    item = BubbleText(Box(50, 50, 350, 550), Box(180, 100, 230, 500))
+    rect = text_rect(page, item)
+    assert rect.width >= 0.6 * item.bubble.width
+    assert item.bubble.x0 < rect.x0 and rect.x1 < item.bubble.x1
+    assert rect.y0 >= item.bubble.y0 and rect.y1 <= item.bubble.y1
+
+
+def test_text_rect_stays_centered_on_text_not_on_bubble_tail() -> None:
+    page = Image.new("RGB", (400, 600), (255, 255, 255))
+    item = BubbleText(Box(50, 50, 350, 550), Box(100, 80, 300, 200))
+    rect = text_rect(page, item)
+    assert abs(rect.center[1] - item.text.center[1]) <= 5

@@ -14,7 +14,7 @@ from mangatl.detect import detectors
 from mangatl.errors import MangaTlError
 from mangatl.exporters import exporters
 from mangatl.models import Language
-from mangatl.ocr import ocr_engines
+from mangatl.ocr import AUTO, choose_ocr, manga_ocr, ocr_engines
 from mangatl.pipeline import Job, JobResult, JobStatus, Stages, run_job
 from mangatl.sources import sources
 from mangatl.translate import translators
@@ -57,7 +57,9 @@ def translate(
         SourceLanguage, typer.Option("--from", help="Bahasa sumber.")
     ] = SourceLanguage.EN,
     translator: Annotated[str, typer.Option(help="Penerjemah (lihat: mangatl list).")] = "gemini",
-    ocr: Annotated[str, typer.Option(help="Mesin OCR.")] = "gemini-vision",
+    ocr: Annotated[
+        str, typer.Option(help="Mesin OCR. auto: manga-ocr untuk Jepang bila terpasang.")
+    ] = AUTO,
     output_format: Annotated[str, typer.Option("--format", help="Format keluaran.")] = "cbz",
     output: Annotated[Path | None, typer.Option(help="Lokasi hasil.")] = None,
     glossary: Annotated[
@@ -70,7 +72,8 @@ def translate(
     logging.basicConfig(level=logging.INFO if verbose else logging.WARNING)
     try:
         make_translator = translators.get(translator)
-        make_ocr = ocr_engines.get(ocr)
+        ocr_name = choose_ocr(ocr, _LANGUAGES[language], local_available=manga_ocr.is_available())
+        make_ocr = ocr_engines.get(ocr_name)
         exporter = exporters.get(output_format)
         terms = _read_glossary(glossary)
         destination = output or _default_output(source, output_format)
@@ -80,7 +83,7 @@ def translate(
         stages = Stages(
             detector=detectors.get(DEFAULT_DETECTOR),
             ocr=make_ocr(env),
-            ocr_name=ocr,
+            ocr_name=ocr_name,
             translator=make_translator(env),
             translator_name=translator,
             exporter=exporter,

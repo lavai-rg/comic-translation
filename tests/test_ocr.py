@@ -1,16 +1,20 @@
 import base64
 import io
 import json
+import os
 from collections.abc import Callable
+from pathlib import Path
 
 import pytest
 from PIL import Image
 
 from mangatl.errors import ConfigError, OcrError
-from mangatl.models import Language
-from mangatl.ocr import ocr_engines
+from mangatl.imaging import crop_with_padding, decode_page
+from mangatl.models import Box, Language
+from mangatl.ocr import choose_ocr, ocr_engines
 from mangatl.ocr.gemini_vision import BATCH_SIZE
 from mangatl.ocr.prompt import parse_reply
+from mangatl.sources import open_pages
 from tests.fake_llm import fake_llm
 
 
@@ -54,7 +58,48 @@ def images(count: int) -> list[Image.Image]:
 
 
 def test_every_ocr_engine_has_a_contract_case() -> None:
-    assert set(ocr_engines.names()) == {"gemini-vision"}
+    assert set(ocr_engines.names()) == {"gemini-vision", "manga-ocr"}
+
+
+TESTDATA = Path(os.environ.get("MANGATL_TESTDATA", "/nonexistent"))
+JAPANESE_PAGE = TESTDATA / "bj001-ja.cbz"
+# Halaman 3 bj001-ja.cbz: balon kiri atas, dengan furigana エーダイ di atas 永大.
+JAPANESE_BOX = Box(203, 376, 401, 678)
+
+
+@pytest.mark.integration
+def test_manga_ocr_contract_on_real_japanese_bubble() -> None:
+    pytest.importorskip("manga_ocr")
+    if not JAPANESE_PAGE.is_file():
+        pytest.skip("bj001-ja.cbz tidak ada di MANGATL_TESTDATA")
+    page = decode_page(list(open_pages(JAPANESE_PAGE))[2])
+    crop = crop_with_padding(page, JAPANESE_BOX, 6)
+    blank = Image.new("RGB", (60, 60), (255, 255, 255))
+    texts = ocr_engines.get("manga-ocr")({}).read([crop, blank], Language.JA)
+    assert len(texts) == 2
+    assert "永大" in texts[0] and "がんばります" in texts[0]
+    assert "エーダイ" not in texts[0]
+
+
+def test_manga_ocr_rejects_non_japanese() -> None:
+    with pytest.raises(ConfigError, match="Jepang"):
+        ocr_engines.get("manga-ocr")({}).read(images(1), Language.EN)
+
+
+@pytest.mark.parametrize(
+    ("language", "installed", "expected"),
+    [
+        (Language.JA, True, "manga-ocr"),
+        (Language.JA, False, "gemini-vision"),
+        (Language.EN, True, "gemini-vision"),
+    ],
+)
+def test_auto_ocr_choice(language: Language, installed: bool, expected: str) -> None:
+    assert choose_ocr("auto", language, local_available=installed) == expected
+
+
+def test_explicit_ocr_choice_is_kept() -> None:
+    assert choose_ocr("gemini-vision", Language.JA, local_available=True) == "gemini-vision"
 
 
 def test_gemini_vision_contract() -> None:
