@@ -90,3 +90,43 @@ def test_end_to_end_with_kiro_file_translator(
     with zipfile.ZipFile(output) as archive:
         assert archive.namelist() == ["0001.jpg"]
         assert Image.open(io.BytesIO(archive.read("0001.jpg"))).size == (600, 900)
+
+
+def test_sfx_detect_requires_gemini_key(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    source = make_cbz(tmp_path / "komik.cbz")
+    args = ["translate", str(source), "--from", "ja", "--translator", "kiro", "--sfx-detect"]
+    args += ["--ocr", "manga-ocr"]
+    result = runner.invoke(app, args)
+    assert result.exit_code == 1
+    assert "GEMINI_API_KEY" in result.output
+
+
+def ocr_and_sfx_reply(_path: str, body: object) -> tuple[int, object]:
+    system = json.dumps(body, ensure_ascii=False)
+    if "efek suara (SFX" in system:
+        payload: object = {"sfx": [{"box_2d": [440, 30, 540, 330], "text": "BOOM"}]}
+    else:
+        payload = {
+            "texts": [{"id": 0, "text": "I DON'T KNOW"}, {"id": 1, "text": "WHAT IS THAT?!"}]
+        }
+    return 200, {"candidates": [{"content": {"parts": [{"text": json.dumps(payload)}]}}]}
+
+
+@pytest.mark.integration
+def test_sfx_detect_adds_gemini_sfx_to_translations(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    source = make_cbz(tmp_path / "komik.cbz")
+    with fake_llm(ocr_and_sfx_reply) as server:
+        (tmp_path / ".env").write_text(
+            f"GEMINI_API_KEY=kunci-uji\nMANGATL_GEMINI_BASE_URL={server.url}\n"
+        )
+        args = ["translate", str(source), "--from", "en", "--translator", "kiro", "--sfx-detect"]
+        result = runner.invoke(app, args)
+        assert result.exit_code == EXIT_PENDING, result.output
+        assert len(server.requests) == 2
+    answers = json.loads((tmp_path / "komik.id.cbz.mangatl" / "translations.json").read_text())
+    assert set(answers) == {"I DON'T KNOW", "WHAT IS THAT?!", "BOOM"}

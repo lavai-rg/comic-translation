@@ -73,3 +73,8 @@ def test_reading_order_left_to_right() -> None:
     top_right, top_left, bottom = item(300, 10), item(50, 20), item(200, 700)
     ordered = reading_order([bottom, top_right, top_left], rtl=False, page_height=1000)
     assert ordered == [top_left, top_right, bottom]
+
+
+def test_free_text_carries_known_text_from_the_detector() -> None:
+    items = group_regions([Region(F, Box(0, 0, 50, 50), 1.0, "ドン")])
+    assert items[0].known_text == "ドン"

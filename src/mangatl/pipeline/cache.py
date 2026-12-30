@@ -33,6 +33,7 @@ class PageCache(BaseModel):
     version: int = CACHE_VERSION
     sha256: str
     ocr: str
+    detector: str = "rtdetr-ogkalu"
     bubbles: list[CachedBubble]
     translator: str | None = None
 
@@ -55,16 +56,27 @@ def cache_path(work_dir: Path, index: int) -> Path:
     return work_dir / f"page-{index + 1:04d}.json"
 
 
-def load(path: Path, sha256: str, ocr: str) -> PageCache | None:
-    """Baca cache yang cocok dengan isi halaman dan mesin OCR. File rusak dianggap tidak ada."""
+def read(path: Path) -> PageCache | None:
+    """Baca cache apa adanya. File tidak ada, rusak, atau versi lain dianggap tidak ada."""
     if not path.is_file():
         return None
     try:
         cached = PageCache.model_validate_json(path.read_text(encoding="utf-8"))
     except (OSError, ValidationError):
         return None
-    valid = cached.version == CACHE_VERSION and cached.sha256 == sha256 and cached.ocr == ocr
-    return cached if valid else None
+    return cached if cached.version == CACHE_VERSION else None
+
+
+def is_current(cached: PageCache, sha256: str, ocr: str, detector: str) -> bool:
+    """True jika ``cached`` dibuat dari halaman, mesin OCR, dan detektor yang sama."""
+    return (cached.sha256, cached.ocr, cached.detector) == (sha256, ocr, detector)
+
+
+def known_translations(cached: PageCache | None) -> dict[tuple[TextKind, str], str]:
+    """Terjemahan lama per (jenis, teks sumber), untuk dipakai ulang setelah analisis ulang."""
+    if cached is None:
+        return {}
+    return {(b.kind, b.source): b.translation for b in cached.bubbles if b.translation}
 
 
 def save(path: Path, cached: PageCache) -> None:

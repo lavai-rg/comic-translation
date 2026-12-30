@@ -65,6 +65,7 @@ Hasil bawaan disimpan di sebelah file masukan dengan akhiran `.id.cbz`, misalnya
 | `--translator NAMA` | `gemini` (bawaan), `anthropic`, `openai`, `groq`, `openrouter`, `deepseek`, `kiro` |
 | `--ocr NAMA` | `auto` (bawaan): `manga-ocr` untuk Jepang bila terpasang, selain itu `gemini-vision` (butuh `GEMINI_API_KEY`) |
 | `--sfx auto\|label\|skip` | Teks di luar balon (efek suara, papan nama). `auto`: diganti; di atas gambar, teks asli dihapus dengan inpainting LaMa. `label`: teks asli dibiarkan, terjemahan ditulis sebagai label bergaris tepi. `skip`: diabaikan. |
+| `--sfx-detect` | Cari efek suara bergaya gambar (ドン, ガチャ, BOOM) dengan Gemini vision. Butuh `GEMINI_API_KEY`, menambah 1 panggilan API per halaman. Bawaan mati. |
 | `--no-inpaint` | Matikan inpainting LaMa (model ~200 MB diunduh sekali). Teks bebas di atas gambar lalu diberi label. |
 | `--format cbz\|folder` | Format hasil |
 | `--output PATH` | Lokasi hasil |

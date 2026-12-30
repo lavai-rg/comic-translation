@@ -212,6 +212,30 @@ def test_sfx_skip_neither_translates_nor_renders_free_text(tmp_path: Path) -> No
     assert [[line.text for line in r.lines] for r in later.requests] == [["KRAK"], ["KRAK"]]
 
 
+class KnownSfxDetector(FakeDetector):
+    def detect(self, image: Image.Image) -> list[Region]:
+        known = Region(RegionKind.TEXT_FREE, Box(20, 400, 200, 480), 1.0, "ドン")
+        return [*super().detect(image), known]
+
+
+def test_known_text_skips_ocr_for_that_region(tmp_path: Path) -> None:
+    translator = FakeTranslator()
+    run_job(job(tmp_path), stages(translator, FakeOcr(), KnownSfxDetector()))
+    texts = [line.text for line in translator.requests[0].lines]
+    assert texts == ["I DON'T KNOW", "ドン", "WHAT IS THAT?!"]
+
+
+def test_changing_detector_reanalyses_but_reuses_translations(tmp_path: Path) -> None:
+    run_job(job(tmp_path), stages(FakeTranslator()))
+    ocr, translator = FakeOcr(), FakeTranslator()
+    run_job(
+        job(tmp_path),
+        replace(stages(translator, ocr, KnownSfxDetector()), detector_name="lain"),
+    )
+    assert ocr.calls == 2
+    assert [[line.text for line in r.lines] for r in translator.requests] == [["ドン"], ["ドン"]]
+
+
 def test_overflow_is_reported_per_page(tmp_path: Path) -> None:
     class Wordy:
         def translate(self, request: TranslationRequest) -> tuple[str, ...]:

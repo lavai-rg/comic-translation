@@ -6,12 +6,22 @@ from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
 
+from PIL import Image
+
 from mangatl.detect.base import Detector
 from mangatl.errors import TranslationPendingError
 from mangatl.exporters.base import Exporter, RenderedPage
 from mangatl.imaging import crop_with_padding, decode_page
 from mangatl.inpaint.base import Inpainter
-from mangatl.models import Language, Page, SfxMode, TextKind, TextLine, TranslationRequest
+from mangatl.models import (
+    BubbleText,
+    Language,
+    Page,
+    SfxMode,
+    TextKind,
+    TextLine,
+    TranslationRequest,
+)
 from mangatl.ocr.base import Ocr
 from mangatl.pipeline import cache
 from mangatl.render import group_regions, reading_order, render_page
@@ -55,6 +65,7 @@ class Stages:
     translator_name: str
     exporter: Exporter
     inpainter: Inpainter | None = None
+    detector_name: str = "rtdetr-ogkalu"
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,31 +99,51 @@ def run_job(job: Job, stages: Stages) -> JobResult:
 def _analyze(page: Page, job: Job, stages: Stages) -> cache.PageCache:
     path = cache.cache_path(job.work_dir, page.index)
     sha256 = cache.page_hash(page.data)
-    cached = cache.load(path, sha256, stages.ocr_name)
-    if cached is not None:
-        return cached
+    previous = cache.read(path)
+    if previous and cache.is_current(previous, sha256, stages.ocr_name, stages.detector_name):
+        return previous
     image = decode_page(page)
     groups = reading_order(
         group_regions(stages.detector.detect(image)),
         rtl=job.language in _RIGHT_TO_LEFT,
         page_height=image.height,
     )
-    crops = [crop_with_padding(image, group.text, OCR_PADDING) for group in groups]
-    texts = stages.ocr.read(crops, job.language) if crops else ()
+    texts = _read_texts(image, groups, job, stages)
+    reusable = cache.known_translations(previous) if previous and previous.sha256 == sha256 else {}
     bubbles = [
         cache.CachedBubble(
             bubble=(g.bubble.x0, g.bubble.y0, g.bubble.x1, g.bubble.y1),
             text=(g.text.x0, g.text.y0, g.text.x1, g.text.y1),
             kind=g.kind,
             source=text,
+            translation=reusable.get((g.kind, text)),
         )
         for g, text in zip(groups, texts, strict=True)
         if text.strip()
     ]
-    analyzed = cache.PageCache(sha256=sha256, ocr=stages.ocr_name, bubbles=bubbles)
+    analyzed = cache.PageCache(
+        sha256=sha256,
+        ocr=stages.ocr_name,
+        detector=stages.detector_name,
+        bubbles=bubbles,
+        translator=previous.translator if previous and reusable else None,
+    )
     cache.save(path, analyzed)
     logger.info("halaman dianalisis", extra={"page": page.index, "bubbles": len(bubbles)})
     return analyzed
+
+
+def _read_texts(
+    image: Image.Image, groups: list[BubbleText], job: Job, stages: Stages
+) -> list[str]:
+    """Teks tiap kelompok: dari detektor bila sudah diketahui, sisanya lewat OCR sekaligus."""
+    unknown = [index for index, group in enumerate(groups) if not group.known_text]
+    crops = [crop_with_padding(image, groups[index].text, OCR_PADDING) for index in unknown]
+    read = stages.ocr.read(crops, job.language) if crops else ()
+    texts = [group.known_text for group in groups]
+    for index, text in zip(unknown, read, strict=True):
+        texts[index] = text
+    return texts
 
 
 def _wanted(bubble: cache.CachedBubble, job: Job) -> bool:

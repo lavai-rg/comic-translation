@@ -2,6 +2,7 @@
 
 import logging
 import os
+from collections.abc import Mapping
 from enum import Enum
 from pathlib import Path
 from typing import Annotated
@@ -10,7 +11,9 @@ import typer
 from pydantic import TypeAdapter, ValidationError
 
 from mangatl.config import load_env
-from mangatl.detect import detectors
+from mangatl.detect import detectors, gemini_sfx
+from mangatl.detect.base import Detector
+from mangatl.detect.merge import SfxAugmentedDetector
 from mangatl.errors import MangaTlError
 from mangatl.exporters import exporters
 from mangatl.inpaint.lama import LamaInpainter
@@ -68,6 +71,10 @@ def translate(
             "label, atau skip."
         ),
     ] = SfxMode.AUTO,
+    sfx_detect: Annotated[
+        bool,
+        typer.Option(help="Cari SFX bergaya gambar dengan Gemini (1 panggilan API per halaman)."),
+    ] = False,
     inpaint: Annotated[
         bool,
         typer.Option(help="Hapus efek suara di atas gambar dengan LaMa (unduh model ~200 MB)."),
@@ -92,8 +99,10 @@ def translate(
         cache_dir = work_dir or destination.with_name(destination.name + ".mangatl")
         env = load_env(os.environ, Path.cwd() / ".env")
         env.setdefault("MANGATL_TRANSLATIONS", str(cache_dir / "translations.json"))
+        detector, detector_name = _detector(env, sfx_detect=sfx_detect)
         stages = Stages(
-            detector=detectors.get(DEFAULT_DETECTOR),
+            detector=detector,
+            detector_name=detector_name,
             ocr=make_ocr(env),
             ocr_name=ocr_name,
             translator=make_translator(env),
@@ -107,6 +116,14 @@ def translate(
         typer.echo(f"Gagal: {error}", err=True)
         raise typer.Exit(EXIT_ERROR) from error
     _report(result, job, env["MANGATL_TRANSLATIONS"])
+
+
+def _detector(env: Mapping[str, str], *, sfx_detect: bool) -> tuple[Detector, str]:
+    primary = detectors.get(DEFAULT_DETECTOR)
+    if not sfx_detect:
+        return primary, DEFAULT_DETECTOR
+    combined = SfxAugmentedDetector(primary, gemini_sfx.create(env))
+    return combined, f"{DEFAULT_DETECTOR}+{gemini_sfx.NAME}"
 
 
 def _default_output(source: Path, output_format: str) -> Path:

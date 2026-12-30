@@ -25,7 +25,7 @@ def group_regions(regions: Sequence[Region]) -> list[BubbleText]:
             merged[bubble] = merged[bubble].union(region.box) if bubble in merged else region.box
             continue
         kind = TextKind.FREE if region.kind is RegionKind.TEXT_FREE else TextKind.BUBBLE
-        standalone.append(BubbleText(region.box, region.box, kind))
+        standalone.append(BubbleText(region.box, region.box, kind, region.text))
     return [BubbleText(bubble, text) for bubble, text in merged.items()] + standalone
 
 

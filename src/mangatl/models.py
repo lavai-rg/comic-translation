@@ -83,11 +83,12 @@ class Box:
 
 @dataclass(frozen=True, slots=True)
 class Region:
-    """Satu area hasil deteksi pada halaman."""
+    """Satu area hasil deteksi pada halaman. ``text`` diisi jika detektor sudah membaca teksnya."""
 
     kind: RegionKind
     box: Box
     score: float
+    text: str = ""
 
 
 class Language(Enum):
@@ -127,3 +128,4 @@ class BubbleText:
     bubble: Box
     text: Box
     kind: TextKind = TextKind.BUBBLE
+    known_text: str = ""
