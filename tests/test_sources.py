@@ -66,18 +66,69 @@ def build_cb7(base: Path) -> Path:
     return path
 
 
+CONTAINER = """<?xml version="1.0"?>
+<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+  <rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/>
+  </rootfiles>
+</container>"""
+
+
+def opf(spine: list[str]) -> str:
+    items = "".join(
+        f'<item id="{page}" href="text/{page}.xhtml" media-type="application/xhtml+xml"/>'
+        for page in spine
+    )
+    refs = "".join(f'<itemref idref="{page}"/>' for page in spine)
+    return (
+        '<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0">'
+        f"<manifest>{items}</manifest><spine>{refs}</spine></package>"
+    )
+
+
+def xhtml(image: str, svg: bool) -> str:
+    body = (
+        f'<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">'
+        f'<image xlink:href="../images/{image}"/></svg>'
+        if svg
+        else f'<img src="../images/{image}" alt=""/>'
+    )
+    return f'<html xmlns="http://www.w3.org/1999/xhtml"><body>{body}</body></html>'
+
+
+def write_epub(path: Path, order: list[tuple[str, int]]) -> Path:
+    """``order``: (nama gambar, warna) sesuai urutan spine."""
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr("mimetype", "application/epub+zip")
+        archive.writestr("META-INF/container.xml", CONTAINER)
+        spine = [f"p{index}" for index in range(len(order))]
+        archive.writestr("OEBPS/content.opf", opf(spine))
+        for index, (name, color) in enumerate(order):
+            archive.writestr(f"OEBPS/text/p{index}.xhtml", xhtml(name, svg=index % 2 == 1))
+            archive.writestr(f"OEBPS/images/{name}", png_bytes(color))
+        archive.writestr("OEBPS/images/unused.png", png_bytes(99))
+    return path
+
+
+def build_epub(base: Path) -> Path:
+    return write_epub(base / "komik.epub", [(name, ENTRIES[name]) for name in IMAGE_NAMES])
+
+
+IMAGE_NAMES = ["1.png", "2.png", "10.png"]
+
+
 BUILDERS: dict[str, Callable[[Path], Path]] = {
     "folder": build_folder,
     "cbz": build_cbz,
     "pdf": build_pdf,
     "archive-7z": build_cb7,
+    "epub": build_epub,
 }
-IMAGE_NAMES = ["1.png", "2.png", "10.png"]
 EXPECTED_NAMES = {
     "folder": IMAGE_NAMES,
     "cbz": IMAGE_NAMES,
     "pdf": ["page-0001.png", "page-0002.png", "page-0003.png"],
     "archive-7z": IMAGE_NAMES,
+    "epub": IMAGE_NAMES,
 }
 COLOR_TOLERANCE = 3
 
@@ -197,7 +248,7 @@ TESTDATA = Path(os.environ.get("MANGATL_TESTDATA", "/nonexistent"))
 
 
 @pytest.mark.integration
-@pytest.mark.parametrize("filename", ["msm008.cbr", "msm008.pdf"])
+@pytest.mark.parametrize("filename", ["msm008.cbr", "msm008.pdf", "msm008.epub"])
 def test_real_comic_file_opens_and_decodes(filename: str) -> None:
     path = TESTDATA / filename
     if not path.is_file():
@@ -207,3 +258,22 @@ def test_real_comic_file_opens_and_decodes(filename: str) -> None:
     assert [page.index for page in pages] == list(range(len(pages)))
     first = Image.open(io.BytesIO(pages[0].data))
     assert first.width > 300 and first.height > 300
+
+
+def test_epub_follows_spine_order_not_file_names(tmp_path: Path) -> None:
+    path = write_epub(tmp_path / "komik.epub", [("z.png", 1), ("a.png", 2), ("m.png", 3)])
+    assert [page.name for page in open_pages(path)] == ["z.png", "a.png", "m.png"]
+
+
+def test_epub_without_container_is_rejected(tmp_path: Path) -> None:
+    path = tmp_path / "rusak.epub"
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr("mimetype", "application/epub+zip")
+    with pytest.raises(SourceError, match="container"):
+        list(open_pages(path))
+
+
+def test_epub_reference_outside_archive_is_rejected(tmp_path: Path) -> None:
+    path = write_epub(tmp_path / "komik.epub", [("../../../../etc/passwd", 1)])
+    with pytest.raises(SourceError):
+        list(open_pages(path))

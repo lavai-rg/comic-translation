@@ -9,6 +9,7 @@ from mangatl.models import Page
 from mangatl.registry import Registry
 from mangatl.sources.base import Source
 from mangatl.sources.cbz import CbzSource
+from mangatl.sources.epub import EpubSource
 from mangatl.sources.folder import FolderSource
 from mangatl.sources.pdf import PdfSource
 from mangatl.sources.seven_zip import SevenZipSource
@@ -18,6 +19,7 @@ sources.register("folder", FolderSource())
 sources.register("cbz", CbzSource())
 sources.register("pdf", PdfSource())
 sources.register("archive-7z", SevenZipSource(os.environ))
+sources.register("epub", EpubSource())
 
 
 def open_pages(path: Path) -> Iterator[Page]:

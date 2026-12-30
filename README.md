@@ -9,7 +9,8 @@ Aplikasi baris perintah (CLI) yang menerjemahkan teks balon komik dan manga dari
 | Folder gambar (JPG/PNG/WebP), CBZ/ZIP | Tanpa program tambahan |
 | PDF | Tanpa program tambahan |
 | CBR/RAR, CB7/7z | Butuh [7-Zip](https://www.7-zip.org) |
-| EPUB, DjVu | Belum didukung |
+| EPUB | Komik fixed-layout, urutan mengikuti spine |
+| DjVu | Belum didukung |
 
 Keluaran: `cbz` (bawaan) atau `folder` berisi JPEG.
 
