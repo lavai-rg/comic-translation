@@ -1,0 +1,99 @@
+# mangatl: penerjemah komik/manga ke bahasa Indonesia
+
+Aplikasi baris perintah (CLI) yang menerjemahkan teks balon komik dan manga dari bahasa Inggris atau Jepang ke bahasa Indonesia. Aplikasi ini mendeteksi balon, membaca teksnya (OCR), menerjemahkan dengan LLM, menghapus teks asli, lalu menulis terjemahannya di balon.
+
+## Format
+
+| Masukan | Catatan |
+|---|---|
+| Folder gambar (JPG/PNG/WebP), CBZ/ZIP | Tanpa program tambahan |
+| PDF | Tanpa program tambahan |
+| CBR/RAR, CB7/7z | Butuh [7-Zip](https://www.7-zip.org) |
+| EPUB, DjVu | Belum didukung |
+
+Keluaran: `cbz` (bawaan) atau `folder` berisi JPEG.
+
+## Instalasi di Windows (Command Prompt)
+
+Butuh Python 3.11 atau lebih baru (`py --version`).
+
+```bat
+git clone https://github.com/lavai-rg/comic-translation.git
+cd comic-translation
+py -m venv .venv
+.venv\Scripts\activate
+pip install -e .
+```
+
+Untuk CBR, pasang 7-Zip. Lokasi bawaan `C:\Program Files\7-Zip\7z.exe` dicari otomatis. Lokasi lain bisa diisi lewat `MANGATL_7Z`.
+
+## Menyimpan API key
+
+Buat file `.env` di folder tempat Anda menjalankan perintah. File ini tidak ikut ter-commit.
+
+```
+GEMINI_API_KEY=isi-key-anda
+```
+
+Environment variable yang sudah di-set di sistem selalu menang atas isi `.env`.
+
+## Pemakaian
+
+```bat
+mangatl list
+mangatl translate "C:\komik\contoh.cbr" --from en
+mangatl translate "C:\komik\manga.cbz" --from ja --translator anthropic
+```
+
+Hasil bawaan disimpan di sebelah file masukan dengan akhiran `.id.cbz`, misalnya `contoh.id.cbz`. Opsi lain:
+
+| Opsi | Arti |
+|---|---|
+| `--from en\|ja` | Bahasa sumber. Untuk `ja`, urutan baca kanan ke kiri. |
+| `--translator NAMA` | `gemini` (bawaan), `anthropic`, `openai`, `groq`, `openrouter`, `deepseek`, `kiro` |
+| `--ocr NAMA` | `gemini-vision` (bawaan, butuh `GEMINI_API_KEY`) |
+| `--format cbz\|folder` | Format hasil |
+| `--output PATH` | Lokasi hasil |
+| `--glossary FILE` | JSON `{"istilah asli": "terjemahan"}`, misalnya nama karakter |
+| `--work-dir DIR` | Folder cache. Bawaan: `<hasil>.mangatl` |
+| `-v` | Log lebih rinci |
+
+Perintah aman dijalankan ulang. Hasil OCR dan terjemahan per halaman disimpan di folder cache, jadi halaman yang sudah selesai tidak memanggil API lagi.
+
+### Penerjemah `kiro` (tanpa API terjemahan)
+
+1. Jalankan `mangatl translate komik.cbz --translator kiro`. OCR tetap memakai Gemini.
+2. Perintah berhenti dengan kode keluar 3 dan menyebut lokasi `translations.json`.
+3. Isi setiap nilai kosong di file itu, secara manual atau dengan bantuan Kiro.
+4. Jalankan perintah yang sama lagi untuk menghasilkan CBZ.
+
+## Konfigurasi penyedia
+
+| Penyedia | Variabel kunci | Model bawaan |
+|---|---|---|
+| gemini | `GEMINI_API_KEY` | `gemini-2.5-flash` |
+| anthropic | `ANTHROPIC_API_KEY` | `claude-sonnet-4-5` |
+| openai | `OPENAI_API_KEY` | `gpt-4o-mini` |
+| groq | `GROQ_API_KEY` | `llama-3.3-70b-versatile` |
+| openrouter | `OPENROUTER_API_KEY` | `google/gemini-2.5-flash` |
+| deepseek | `DEEPSEEK_API_KEY` | `deepseek-chat` |
+
+Model dan alamat API bisa diganti dengan `MANGATL_<PENYEDIA>_MODEL` dan `MANGATL_<PENYEDIA>_BASE_URL`, misalnya `MANGATL_GEMINI_MODEL=gemini-2.5-pro`. Nama model bawaan bisa usang. Cek dokumentasi penyedia bila muncul error model tidak ditemukan.
+
+Di free tier, penyedia bisa memakai data yang Anda kirim. Untuk pemakaian komersial, pakai tier berbayar.
+
+## Pengembangan
+
+```bat
+pip install -e ".[dev]"
+pytest
+ruff check . && ruff format --check . && mypy src tests
+```
+
+Tes bertanda `integration` mengunduh model detektor (sekitar 44 MB) dari Hugging Face sekali. Tes CBR dan CB7 dilewati bila 7-Zip tidak ditemukan. Tes file komik nyata berjalan bila `MANGATL_TESTDATA` menunjuk folder berisi `msm008.cbr` dan `msm008.pdf`.
+
+## Lisensi pihak ketiga
+
+- Detektor: [ogkalu/comic-text-and-bubble-detector](https://huggingface.co/ogkalu/comic-text-and-bubble-detector), Apache-2.0.
+- Font: Comic Neue Bold, SIL Open Font License 1.1 (`src/mangatl/render/fonts/OFL.txt`).
+- 7-Zip dipanggil sebagai program terpisah dan tidak didistribusikan bersama aplikasi ini.

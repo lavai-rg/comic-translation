@@ -107,9 +107,7 @@ def _extract(tool: Path, archive: Path, listfile: Path, output: Path) -> None:
 
 def _run(args: Sequence[str], archive: Path) -> str:
     try:
-        result = subprocess.run(  # noqa: S603 - program dari konfigurasi, tanpa shell
-            args, capture_output=True, timeout=TIMEOUT_SECONDS, check=False
-        )
+        result = subprocess.run(args, capture_output=True, timeout=TIMEOUT_SECONDS, check=False)
     except (OSError, subprocess.TimeoutExpired) as error:
         raise SourceError(f"7-Zip gagal dijalankan untuk {archive.name}") from error
     if result.returncode != 0:
