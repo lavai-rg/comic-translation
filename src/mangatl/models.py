@@ -1,5 +1,6 @@
 """Tipe data inti yang dipakai antar tahap pipeline."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import Enum
 
@@ -53,3 +54,28 @@ class Region:
     kind: RegionKind
     box: Box
     score: float
+
+
+class Language(Enum):
+    """Bahasa sumber yang didukung. Nilainya nama bahasa untuk prompt. Target selalu Indonesia."""
+
+    JA = "Japanese"
+    EN = "English"
+
+
+@dataclass(frozen=True, slots=True)
+class TextLine:
+    """Teks mentah satu balon, ``id`` unik dalam satu permintaan."""
+
+    id: int
+    text: str
+
+
+@dataclass(frozen=True, slots=True)
+class TranslationRequest:
+    """Satu halaman teks yang diterjemahkan sekaligus supaya konteksnya terjaga."""
+
+    source: Language
+    lines: tuple[TextLine, ...]
+    context: tuple[str, ...]
+    glossary: Mapping[str, str]

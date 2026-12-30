@@ -23,3 +23,15 @@ class ImageError(MangaTlError):
 
 class DetectionError(MangaTlError):
     """Detektor gagal memuat model atau mengeluarkan hasil yang tidak valid."""
+
+
+class ConfigError(MangaTlError):
+    """Konfigurasi wajib (misalnya API key) tidak ada atau tidak valid."""
+
+
+class TranslationError(MangaTlError):
+    """Penerjemahan gagal: jaringan, API, atau balasan tidak valid."""
+
+
+class TranslationPendingError(TranslationError):
+    """Terjemahan belum lengkap dan menunggu diisi manual lewat file."""
