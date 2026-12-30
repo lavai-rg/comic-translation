@@ -4,7 +4,7 @@ from PIL import Image, ImageDraw, ImageFont
 from mangatl.models import Box, BubbleText
 from mangatl.render import render_page
 from mangatl.render.erase import erase_text
-from mangatl.render.page import text_rect
+from mangatl.render.page import layout_rects, text_rect
 from tests.synthetic import BUBBLES, bubble_page
 
 TEXT_BOXES = (Box(80, 138, 184, 203), Box(338, 562, 462, 630))
@@ -173,3 +173,35 @@ def test_text_rect_stays_centered_on_text_not_on_bubble_tail() -> None:
     item = BubbleText(Box(50, 50, 350, 550), Box(100, 80, 300, 200))
     rect = text_rect(page, item)
     assert abs(rect.center[1] - item.text.center[1]) <= 5
+
+
+def overlapping_pair() -> tuple[Image.Image, list[BubbleText]]:
+    """Dua balon yang kotaknya saling menindih, seperti panel kanan atas komik uji."""
+    page = Image.new("RGB", (600, 300), (255, 255, 255))
+    left = BubbleText(Box(20, 20, 340, 280), Box(60, 80, 300, 220))
+    right = BubbleText(Box(260, 20, 580, 280), Box(330, 80, 540, 220))
+    return page, [left, right]
+
+
+def test_overlapping_bubbles_keep_each_others_text() -> None:
+    page, items = overlapping_pair()
+    result = render_page(page, [(items[0], "Baiklah sekarang"), (items[1], "Aku tidak tahu")])
+    rects = layout_rects(page, items)
+    image = np.asarray(result.image)
+    for rect in rects:
+        assert (region_of(result.image, rect) < 80).sum() > 50
+    left, right = rects
+    assert left.x1 <= right.x0 or right.x1 <= left.x0
+    assert image.shape == (300, 600, 3)
+
+
+def test_layout_rects_do_not_overlap_and_keep_own_text_center() -> None:
+    page, items = overlapping_pair()
+    rects = layout_rects(page, items)
+    for rect, item in zip(rects, items, strict=True):
+        cx, cy = item.text.center
+        assert rect.contains(cx, cy)
+    first, second = rects
+    overlap_w = min(first.x1, second.x1) - max(first.x0, second.x0)
+    overlap_h = min(first.y1, second.y1) - max(first.y0, second.y0)
+    assert overlap_w <= 0 or overlap_h <= 0
