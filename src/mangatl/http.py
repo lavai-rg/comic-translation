@@ -32,9 +32,12 @@ _HINTS = {
 class _Retryable(Exception):
     """Kegagalan sementara yang boleh diulang, dengan saran waktu tunggu dari server."""
 
-    def __init__(self, message: str, retry_after: float | None = None) -> None:
+    def __init__(
+        self, message: str, server_delay: float | None = None, margin: float = 0.0
+    ) -> None:
         super().__init__(message)
-        self.retry_after = retry_after
+        self.server_delay = server_delay
+        self.retry_after = None if server_delay is None else server_delay + margin
 
 
 def post_json(
@@ -72,9 +75,9 @@ def post_json(
             return _send(request, timeout)
         except _Retryable as error:
             last_error = error
-        if (last_error.retry_after or 0.0) > MAX_BACKOFF_SECONDS:
+        if (last_error.server_delay or 0.0) > MAX_BACKOFF_SECONDS:
             raise ApiError(
-                f"{last_error} Server meminta menunggu {last_error.retry_after:.0f} detik; "
+                f"{last_error} Server meminta menunggu {last_error.server_delay:.0f} detik; "
                 "jalankan ulang setelah itu."
             )
     raise ApiError(f"Permintaan gagal setelah {MAX_ATTEMPTS} percobaan: {last_error}")
@@ -95,10 +98,11 @@ def _send(request: Request, timeout: float) -> object:
         detail = _error_detail(error)
         message = f"HTTP {error.code}{_HINTS.get(error.code, '')}{_describe(detail)}"
         if error.code in _RETRY_STATUSES:
-            delay = _google_retry_delay(detail)
-            raise _Retryable(
-                message, delay if delay is not None else _retry_after(error.headers)
-            ) from error
+            google_delay = _google_retry_delay(detail)
+            if google_delay is not None:
+                # Nilainya sering pecahan detik; margin agar tidak mencoba sedikit terlalu cepat.
+                raise _Retryable(message, google_delay, _RETRY_MARGIN_SECONDS) from error
+            raise _Retryable(message, _retry_after(error.headers)) from error
         raise ApiError(f"API menolak permintaan: {message}") from error
     except (URLError, TimeoutError, ConnectionError) as error:
         raise _Retryable(f"jaringan: {error}") from error
@@ -150,8 +154,7 @@ def _google_retry_delay(detail: dict[str, object]) -> float | None:
         delay = item.get("retryDelay")
         if isinstance(delay, str) and delay.endswith("s"):
             try:
-                # Nilainya sering pecahan detik; margin agar tidak mencoba sedikit terlalu cepat.
-                return float(delay[:-1]) + _RETRY_MARGIN_SECONDS
+                return float(delay[:-1])
             except ValueError:
                 return None
     return None
