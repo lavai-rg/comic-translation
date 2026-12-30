@@ -83,3 +83,51 @@ def test_client_error_message_is_shown() -> None:
     with fake_llm(lambda _p, _b: (400, body)) as server, pytest.raises(ApiError) as info:
         post_json(server.url, {}, {}, sleep=lambda _s: None)
     assert "API key not valid" in str(info.value)
+
+
+def google_quota_body(delay: str) -> dict[str, object]:
+    """Bentuk 429 Gemini: google.rpc.QuotaFailure dan google.rpc.RetryInfo di error.details."""
+    return {
+        "error": {
+            "code": 429,
+            "message": "You exceeded your current quota, please check your plan and billing "
+            "details. For more information on this error, head to: "
+            "https://aistudio.google.com/docs/rate-limits. To monitor your current usage, "
+            "head to: https://aistudio.google.com/rate-limit.\n* Quota exceeded for metric: "
+            "generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 10, "
+            "model: gemini-helium",
+            "details": [
+                {
+                    "@type": "type.googleapis.com/google.rpc.QuotaFailure",
+                    "violations": [
+                        {
+                            "quotaMetric": "generativelanguage.googleapis.com/"
+                            "generate_content_free_tier_requests",
+                            "quotaId": "GenerateRequestsPerMinutePerProjectPerModel-FreeTier",
+                        }
+                    ],
+                },
+                {"@type": "type.googleapis.com/google.rpc.RetryInfo", "retryDelay": delay},
+            ],
+        }
+    }
+
+
+def test_google_retry_delay_is_honoured() -> None:
+    responses = iter([(429, google_quota_body("12s")), (200, {"ok": True})])
+    sleeps: list[float] = []
+    with fake_llm(lambda _p, _b: next(responses)) as server:
+        assert post_json(server.url, {}, {}, sleep=sleeps.append) == {"ok": True}
+    assert sleeps == [13.0]
+
+
+def test_long_google_retry_delay_stops_immediately_with_quota_details() -> None:
+    sleeps: list[float] = []
+    with fake_llm(lambda _p, _b: (429, google_quota_body("3600s"))) as server:
+        with pytest.raises(ApiError) as info:
+            post_json(server.url, {}, {}, sleep=sleeps.append)
+        assert len(server.requests) == 1
+    message = str(info.value)
+    assert sleeps == []
+    assert "GenerateRequestsPerMinutePerProjectPerModel-FreeTier" in message
+    assert "3600" in message

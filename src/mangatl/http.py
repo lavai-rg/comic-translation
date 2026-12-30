@@ -18,7 +18,8 @@ MAX_RESPONSE_BYTES = 5 * 1024 * 1024
 _RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
 _BASE_BACKOFF_SECONDS = 4.0
 _MAX_ERROR_BODY = 64 * 1024
-_MAX_MESSAGE_CHARS = 300
+_MAX_MESSAGE_CHARS = 600
+_RETRY_MARGIN_SECONDS = 1.0
 _HINTS = {
     401: " (API key salah atau belum aktif)",
     403: " (API key tidak punya akses ke layanan atau model ini)",
@@ -71,6 +72,11 @@ def post_json(
             return _send(request, timeout)
         except _Retryable as error:
             last_error = error
+        if (last_error.retry_after or 0.0) > MAX_BACKOFF_SECONDS:
+            raise ApiError(
+                f"{last_error} Server meminta menunggu {last_error.retry_after:.0f} detik; "
+                "jalankan ulang setelah itu."
+            )
     raise ApiError(f"Permintaan gagal setelah {MAX_ATTEMPTS} percobaan: {last_error}")
 
 
@@ -86,9 +92,13 @@ def _send(request: Request, timeout: float) -> object:
         with urlopen(request, timeout=timeout) as response:
             body = response.read(MAX_RESPONSE_BYTES + 1)
     except HTTPError as error:
-        message = f"HTTP {error.code}{_HINTS.get(error.code, '')}{_server_message(error)}"
+        detail = _error_detail(error)
+        message = f"HTTP {error.code}{_HINTS.get(error.code, '')}{_describe(detail)}"
         if error.code in _RETRY_STATUSES:
-            raise _Retryable(message, _retry_after(error.headers)) from error
+            delay = _google_retry_delay(detail)
+            raise _Retryable(
+                message, delay if delay is not None else _retry_after(error.headers)
+            ) from error
         raise ApiError(f"API menolak permintaan: {message}") from error
     except (URLError, TimeoutError, ConnectionError) as error:
         raise _Retryable(f"jaringan: {error}") from error
@@ -109,14 +119,47 @@ def _retry_after(headers: Message) -> float | None:
         return None
 
 
-def _server_message(error: HTTPError) -> str:
-    """Pesan ``error.message`` dari badan respons JSON (format Google, OpenAI, Anthropic)."""
+def _error_detail(error: HTTPError) -> dict[str, object]:
+    """Objek ``error`` dari badan respons JSON (format Google, OpenAI, Anthropic), atau kosong."""
     try:
         data = json.loads(error.read(_MAX_ERROR_BODY))
     except (OSError, ValueError):
-        return ""
+        return {}
     detail = data.get("error") if isinstance(data, dict) else None
-    message = detail.get("message") if isinstance(detail, dict) else None
-    if not isinstance(message, str) or not message.strip():
-        return ""
-    return f": {message.strip()[:_MAX_MESSAGE_CHARS]}"
+    return detail if isinstance(detail, dict) else {}
+
+
+def _describe(detail: dict[str, object]) -> str:
+    """Pesan server ditambah id kuota Google yang terlampaui (per menit atau per hari)."""
+    message = detail.get("message")
+    text = message.strip()[:_MAX_MESSAGE_CHARS] if isinstance(message, str) else ""
+    quotas = [
+        str(violation.get("quotaId"))
+        for item in _details(detail)
+        for violation in _list(item.get("violations"))
+        if isinstance(violation, dict) and violation.get("quotaId")
+    ]
+    if quotas:
+        text = f"{text} [kuota: {', '.join(quotas)}]".strip()
+    return f": {text}" if text else ""
+
+
+def _google_retry_delay(detail: dict[str, object]) -> float | None:
+    """Detik dari ``google.rpc.RetryInfo.retryDelay`` (misalnya ``"37s"``)."""
+    for item in _details(detail):
+        delay = item.get("retryDelay")
+        if isinstance(delay, str) and delay.endswith("s"):
+            try:
+                # Nilainya sering pecahan detik; margin agar tidak mencoba sedikit terlalu cepat.
+                return float(delay[:-1]) + _RETRY_MARGIN_SECONDS
+            except ValueError:
+                return None
+    return None
+
+
+def _details(detail: dict[str, object]) -> list[dict[str, object]]:
+    return [item for item in _list(detail.get("details")) if isinstance(item, dict)]
+
+
+def _list(value: object) -> list[object]:
+    return value if isinstance(value, list) else []
