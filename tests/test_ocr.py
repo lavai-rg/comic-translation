@@ -142,3 +142,11 @@ def test_no_images_means_no_request() -> None:
 def test_missing_key_names_the_variable() -> None:
     with pytest.raises(ConfigError, match="GEMINI_API_KEY"):
         ocr_engines.get("gemini-vision")({})
+
+
+def test_gemini_vision_default_model_is_current() -> None:
+    reply = ocr_text([{"id": 0, "text": "a"}])
+    with fake_llm(gemini_reply_with(reply)) as server:
+        env = {"GEMINI_API_KEY": "k", "MANGATL_GEMINI_BASE_URL": server.url}
+        ocr_engines.get("gemini-vision")(env).read(images(1), Language.EN)
+        assert server.requests[0].path.endswith("/models/gemini-helium:generateContent")

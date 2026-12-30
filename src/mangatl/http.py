@@ -15,6 +15,11 @@ TIMEOUT_SECONDS = 60.0
 MAX_RESPONSE_BYTES = 5 * 1024 * 1024
 _RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
 _MAX_BACKOFF_SECONDS = 8.0
+_HINTS = {
+    401: " (API key salah atau belum aktif)",
+    403: " (API key tidak punya akses ke layanan atau model ini)",
+    404: " (alamat atau nama model tidak ditemukan; ganti lewat MANGATL_<PENYEDIA>_MODEL)",
+}
 
 
 class _Retryable(Exception):
@@ -64,7 +69,8 @@ def _send(request: Request, timeout: float) -> object:
     except HTTPError as error:
         if error.code in _RETRY_STATUSES:
             raise _Retryable(f"HTTP {error.code}") from error
-        raise ApiError(f"API menolak permintaan: HTTP {error.code}") from error
+        hint = _HINTS.get(error.code, "")
+        raise ApiError(f"API menolak permintaan: HTTP {error.code}{hint}") from error
     except (URLError, TimeoutError, ConnectionError) as error:
         raise _Retryable(f"jaringan: {error}") from error
     if len(body) > MAX_RESPONSE_BYTES:

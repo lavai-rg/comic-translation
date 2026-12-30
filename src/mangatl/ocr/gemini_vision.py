@@ -6,7 +6,7 @@ from collections.abc import Mapping, Sequence
 from PIL import Image
 
 from mangatl.config import require_env, setting
-from mangatl.gemini_api import DEFAULT_URL, Part, generate_json_text
+from mangatl.gemini_api import DEFAULT_MODEL, DEFAULT_URL, Part, generate_json_text
 from mangatl.imaging import to_png_bytes
 from mangatl.models import Language
 from mangatl.ocr.base import Ocr
@@ -14,7 +14,6 @@ from mangatl.ocr.prompt import SYSTEM_PROMPT, language_hint, parse_reply
 
 NAME = "gemini-vision"
 PROVIDER = "gemini"
-DEFAULT_MODEL = "gemini-2.5-flash"
 BATCH_SIZE = 20
 MAX_SIDE = 1024
 

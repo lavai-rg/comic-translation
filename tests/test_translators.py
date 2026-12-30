@@ -109,3 +109,10 @@ def test_file_translator_rejects_corrupt_file(tmp_path: Path) -> None:
     path.write_text("[1, 2]")
     with pytest.raises(TranslationError, match="translations.json"):
         translators.get(FILE_TRANSLATOR)(file_env(path)).translate(REQUEST)
+
+
+def test_gemini_default_model_is_current() -> None:
+    with fake_llm(gemini_reply) as server:
+        env = {"GEMINI_API_KEY": "k", "MANGATL_GEMINI_BASE_URL": server.url}
+        translators.get("gemini")(env).translate(REQUEST)
+        assert server.requests[0].path.endswith("/models/gemini-helium:generateContent")

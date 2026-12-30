@@ -86,7 +86,7 @@ Perintah aman dijalankan ulang. Hasil OCR dan terjemahan per halaman disimpan di
 
 | Penyedia | Variabel kunci | Model bawaan |
 |---|---|---|
-| gemini | `GEMINI_API_KEY` | `gemini-2.5-flash` |
+| gemini | `GEMINI_API_KEY` | `gemini-helium` |
 | anthropic | `ANTHROPIC_API_KEY` | `claude-sonnet-4-5` |
 | openai | `OPENAI_API_KEY` | `gpt-4o-mini` |
 | groq | `GROQ_API_KEY` | `llama-3.3-70b-versatile` |

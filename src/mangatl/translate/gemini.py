@@ -3,12 +3,11 @@
 from collections.abc import Mapping
 
 from mangatl.config import require_env, setting
-from mangatl.gemini_api import DEFAULT_URL, generate_json_text
+from mangatl.gemini_api import DEFAULT_MODEL, DEFAULT_URL, generate_json_text
 from mangatl.translate.base import Translator
 from mangatl.translate.llm import LlmTranslator
 
 NAME = "gemini"
-DEFAULT_MODEL = "gemini-2.5-flash"
 
 
 class GeminiClient:

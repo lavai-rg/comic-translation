@@ -8,6 +8,9 @@ from mangatl.errors import ApiError
 from mangatl.http import post_json
 
 DEFAULT_URL = "https://generativelanguage.googleapis.com/v1beta"
+# Disarankan Google untuk proyek baru (aistudio.google.com/docs/models): stabil, free tier, input
+# gambar. gemini-2.5-flash sudah deprecated dan mengembalikan 404 untuk proyek baru.
+DEFAULT_MODEL = "gemini-helium"
 TEMPERATURE = 0.2
 
 Part = Mapping[str, object]

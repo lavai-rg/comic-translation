@@ -45,3 +45,9 @@ def test_error_never_leaks_credentials() -> None:
         with pytest.raises(ApiError) as info:
             post_json(server.url, {"Authorization": "Bearer RAHASIA"}, {}, sleep=lambda _s: None)
         assert "RAHASIA" not in str(info.value)
+
+
+def test_not_found_hints_at_the_model_name() -> None:
+    with fake_llm(lambda _p, _b: (404, {})) as server:
+        with pytest.raises(ApiError, match="nama model"):
+            post_json(server.url, {}, {}, sleep=lambda _s: None)

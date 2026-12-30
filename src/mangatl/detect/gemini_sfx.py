@@ -12,14 +12,13 @@ from pydantic import BaseModel, ValidationError
 
 from mangatl.config import require_env, setting
 from mangatl.errors import ApiError, DetectionError
-from mangatl.gemini_api import DEFAULT_URL, generate_json_text
+from mangatl.gemini_api import DEFAULT_MODEL, DEFAULT_URL, generate_json_text
 from mangatl.imaging import to_png_bytes
 from mangatl.llm_json import is_json, unwrap_fence
 from mangatl.models import Box, Region, RegionKind
 
 NAME = "gemini-sfx"
 PROVIDER = "gemini"
-DEFAULT_MODEL = "gemini-2.5-flash"
 MAX_SIDE = 1600
 SCALE = 1000
 MAX_ITEMS = 40
