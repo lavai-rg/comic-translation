@@ -1,5 +1,6 @@
 """Registry sumber halaman. Format baru: satu file di folder ini dan satu baris di bawah."""
 
+import os
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -9,10 +10,14 @@ from mangatl.registry import Registry
 from mangatl.sources.base import Source
 from mangatl.sources.cbz import CbzSource
 from mangatl.sources.folder import FolderSource
+from mangatl.sources.pdf import PdfSource
+from mangatl.sources.seven_zip import SevenZipSource
 
 sources: Registry[Source] = Registry("sumber")
 sources.register("folder", FolderSource())
 sources.register("cbz", CbzSource())
+sources.register("pdf", PdfSource())
+sources.register("archive-7z", SevenZipSource(os.environ))
 
 
 def open_pages(path: Path) -> Iterator[Page]:

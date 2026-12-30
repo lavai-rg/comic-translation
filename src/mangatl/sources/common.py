@@ -9,6 +9,7 @@ from mangatl.errors import SourceError
 IMAGE_SUFFIXES = frozenset({".jpg", ".jpeg", ".png", ".webp"})
 MAX_PAGE_BYTES = 100 * 1024 * 1024
 MAX_PAGES = 5000
+MAX_TOTAL_BYTES = 4 * 1024 * 1024 * 1024
 _DIGITS = re.compile(r"(\d+)")
 
 

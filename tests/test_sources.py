@@ -1,4 +1,6 @@
 import io
+import os
+import subprocess
 import zipfile
 from collections.abc import Callable
 from pathlib import Path
@@ -8,6 +10,7 @@ from PIL import Image
 
 from mangatl.errors import SourceError, UnsupportedFormatError
 from mangatl.sources import open_pages, sources
+from mangatl.sources.seven_zip import ListedEntry, SevenZipSource, find_seven_zip, parse_listing
 
 PageNames = list[str]
 
@@ -40,21 +43,59 @@ def build_cbz(base: Path) -> Path:
     return path
 
 
-BUILDERS: dict[str, Callable[[Path], Path]] = {"folder": build_folder, "cbz": build_cbz}
+def build_pdf(base: Path) -> Path:
+    path = base / "komik.pdf"
+    images = [Image.new("RGB", (8, 8), (color, color, color)) for color in (1, 2, 3)]
+    images[0].save(path, "PDF", save_all=True, append_images=images[1:])
+    return path
+
+
+def build_cb7(base: Path) -> Path:
+    tool = find_seven_zip(os.environ)
+    if tool is None:
+        pytest.skip("7-Zip tidak ditemukan (pasang 7z atau set MANGATL_7Z)")
+    source = base / "isi"
+    (source / "vol1").mkdir(parents=True)
+    for name, color in ENTRIES.items():
+        (source / "vol1" / name).write_bytes(png_bytes(color))
+    (source / "vol1" / "catatan.txt").write_text("bukan gambar")
+    path = base / "komik.cb7"
+    subprocess.run(
+        [str(tool), "a", "-bd", str(path), "vol1"], cwd=source, check=True, capture_output=True
+    )
+    return path
+
+
+BUILDERS: dict[str, Callable[[Path], Path]] = {
+    "folder": build_folder,
+    "cbz": build_cbz,
+    "pdf": build_pdf,
+    "archive-7z": build_cb7,
+}
+IMAGE_NAMES = ["1.png", "2.png", "10.png"]
+EXPECTED_NAMES = {
+    "folder": IMAGE_NAMES,
+    "cbz": IMAGE_NAMES,
+    "pdf": ["page-0001.png", "page-0002.png", "page-0003.png"],
+    "archive-7z": IMAGE_NAMES,
+}
+COLOR_TOLERANCE = 3
 
 
 def test_every_registered_source_has_a_contract_builder() -> None:
-    assert set(sources.names()) == set(BUILDERS)
+    assert set(sources.names()) == set(BUILDERS) == set(EXPECTED_NAMES)
 
 
 @pytest.mark.parametrize("name", sorted(BUILDERS))
 def test_source_contract(name: str, tmp_path: Path) -> None:
     path = BUILDERS[name](tmp_path)
     pages = list(open_pages(path))
-    assert [page.name for page in pages] == ["1.png", "2.png", "10.png"]
+    assert [page.name for page in pages] == EXPECTED_NAMES[name]
     assert [page.index for page in pages] == [0, 1, 2]
     for page, color in zip(pages, (1, 2, 3), strict=True):
-        assert Image.open(io.BytesIO(page.data)).getpixel((0, 0)) == (color, color, color)
+        pixel = Image.open(io.BytesIO(page.data)).convert("RGB").getpixel((0, 0))
+        assert isinstance(pixel, tuple)
+        assert all(abs(channel - color) <= COLOR_TOLERANCE for channel in pixel)
 
 
 def test_unsupported_extension(tmp_path: Path) -> None:
@@ -88,3 +129,81 @@ def test_oversized_page_is_rejected(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     monkeypatch.setattr("mangatl.sources.common.MAX_PAGE_BYTES", 10)
     with pytest.raises(SourceError, match="terlalu besar"):
         list(open_pages(build_cbz(tmp_path)))
+
+
+def test_corrupt_pdf(tmp_path: Path) -> None:
+    path = tmp_path / "rusak.pdf"
+    path.write_bytes(b"bukan pdf")
+    with pytest.raises(SourceError, match="PDF"):
+        list(open_pages(path))
+
+
+def test_corrupt_7z_archive(tmp_path: Path) -> None:
+    if find_seven_zip(os.environ) is None:
+        pytest.skip("7-Zip tidak ditemukan")
+    path = tmp_path / "rusak.cbr"
+    path.write_bytes(b"bukan rar")
+    with pytest.raises(SourceError, match="rusak"):
+        list(open_pages(path))
+
+
+def test_missing_seven_zip_gives_install_hint(tmp_path: Path) -> None:
+    source = SevenZipSource({"PATH": ""})
+    path = tmp_path / "komik.cbr"
+    path.write_bytes(b"x")
+    with pytest.raises(SourceError, match="MANGATL_7Z"):
+        list(source.pages(path))
+
+
+def test_seven_zip_env_override_must_exist(tmp_path: Path) -> None:
+    assert find_seven_zip({"MANGATL_7Z": str(tmp_path / "tidak-ada")}) is None
+
+
+LISTING = """Path = vol/001.jpg
+Folder = -
+Size = 1500
+
+Path = vol
+Folder = +
+Size = 0
+
+Path = vol/readme.txt
+Folder = -
+Size = 5
+"""
+
+
+def test_parse_listing_reads_name_size_and_folder_flag() -> None:
+    assert parse_listing(LISTING) == [
+        ListedEntry("vol/001.jpg", 1500, False),
+        ListedEntry("vol", 0, True),
+        ListedEntry("vol/readme.txt", 5, False),
+    ]
+
+
+def test_oversized_7z_entry_is_rejected_before_extraction(tmp_path: Path) -> None:
+    if find_seven_zip(os.environ) is None:
+        pytest.skip("7-Zip tidak ditemukan")
+    path = build_cb7(tmp_path)
+    with (
+        pytest.MonkeyPatch.context() as patch,
+        pytest.raises(SourceError, match="terlalu besar"),
+    ):
+        patch.setattr("mangatl.sources.common.MAX_PAGE_BYTES", 10)
+        list(open_pages(path))
+
+
+TESTDATA = Path(os.environ.get("MANGATL_TESTDATA", "/nonexistent"))
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("filename", ["msm008.cbr", "msm008.pdf"])
+def test_real_comic_file_opens_and_decodes(filename: str) -> None:
+    path = TESTDATA / filename
+    if not path.is_file():
+        pytest.skip(f"{filename} tidak ada di MANGATL_TESTDATA")
+    pages = list(open_pages(path))
+    assert len(pages) >= 30
+    assert [page.index for page in pages] == list(range(len(pages)))
+    first = Image.open(io.BytesIO(pages[0].data))
+    assert first.width > 300 and first.height > 300
