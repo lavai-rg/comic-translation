@@ -48,6 +48,5 @@ def test_error_never_leaks_credentials() -> None:
 
 
 def test_not_found_hints_at_the_model_name() -> None:
-    with fake_llm(lambda _p, _b: (404, {})) as server:
-        with pytest.raises(ApiError, match="nama model"):
-            post_json(server.url, {}, {}, sleep=lambda _s: None)
+    with fake_llm(lambda _p, _b: (404, {})) as server, pytest.raises(ApiError, match="nama model"):
+        post_json(server.url, {}, {}, sleep=lambda _s: None)
