@@ -7,7 +7,14 @@ name = "mangatl"
 version = "0.1.0"
 description = "Penerjemah komik/manga (EN/JA ke ID) berbasis CLI"
 requires-python = ">=3.11"
-dependencies = ["typer>=0.12", "pydantic>=2.6", "pillow>=10", "numpy>=1.26"]
+dependencies = [
+    "typer>=0.12",
+    "pydantic>=2.6",
+    "pillow>=10",
+    "numpy>=1.26",
+    "onnxruntime>=1.18",
+    "huggingface-hub>=0.24",
+]
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "hypothesis>=6", "ruff>=0.5", "mypy>=1.10"]
@@ -20,10 +27,15 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["integration: butuh model terunduh (jaringan atau cache Hugging Face)"]
 
 [tool.mypy]
 strict = true
 mypy_path = "src"
+
+[[tool.mypy.overrides]]
+module = ["onnxruntime.*"]
+ignore_missing_imports = true
 
 [tool.ruff]
 line-length = 100
