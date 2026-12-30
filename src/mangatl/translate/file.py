@@ -61,5 +61,5 @@ class FileTranslator:
 
 
 def create(env: Mapping[str, str]) -> Translator:
-    """Factory penerjemah file. Lokasi dari ``MANGATL_TRANSLATIONS``, bawaan ``translations.json``."""
+    """Factory penerjemah file. Path dari ``MANGATL_TRANSLATIONS`` (bawaan translations.json)."""
     return FileTranslator(Path(env.get("MANGATL_TRANSLATIONS", DEFAULT_PATH)))
