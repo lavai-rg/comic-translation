@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 Responder = Callable[[str, object], tuple[int, object]]
+"""(path, body) -> (status, json). Status negatif: kirim |status| dengan header Retry-After: 7."""
 
 
 @dataclass
@@ -36,7 +37,9 @@ def fake_llm(responder: Responder) -> Iterator[FakeLlm]:
             state.requests.append(RecordedRequest(self.path, headers, body))
             status, payload = responder(self.path, body)
             data = json.dumps(payload).encode()
-            self.send_response(status)
+            self.send_response(abs(status))
+            if status < 0:
+                self.send_header("Retry-After", "7")
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
