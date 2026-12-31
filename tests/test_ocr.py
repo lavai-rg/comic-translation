@@ -150,3 +150,13 @@ def test_gemini_vision_default_model_is_current() -> None:
         env = {"GEMINI_API_KEY": "k", "MANGATL_GEMINI_BASE_URL": server.url}
         ocr_engines.get("gemini-vision")(env).read(images(1), Language.EN)
         assert server.requests[0].path.endswith("/models/gemini-helium:generateContent")
+
+
+def test_parse_reply_error_shows_what_the_model_said() -> None:
+    with pytest.raises(OcrError, match="Maaf, saya tidak bisa"):
+        parse_reply("Maaf, saya tidak bisa membaca gambar ini.", count=1)
+
+
+def test_parse_reply_tolerates_text_around_json() -> None:
+    text = "Berikut hasilnya: " + ocr_text([{"id": 0, "text": "a"}]) + " Selesai."
+    assert parse_reply(text, count=1) == ("a",)

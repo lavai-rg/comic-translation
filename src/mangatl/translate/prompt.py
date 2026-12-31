@@ -5,7 +5,7 @@ import json
 from pydantic import BaseModel, ValidationError
 
 from mangatl.errors import TranslationError
-from mangatl.llm_json import is_json, unwrap_fence
+from mangatl.llm_json import is_json, json_payload, preview
 from mangatl.models import TranslationRequest
 
 SYSTEM_PROMPT = (
@@ -54,12 +54,14 @@ def parse_reply(text: str, request: TranslationRequest) -> tuple[str, ...]:
     Raises:
         TranslationError: bukan JSON, format salah, id tidak cocok, atau ada terjemahan kosong.
     """
-    payload = unwrap_fence(text)
+    payload = json_payload(text)
     try:
         reply = _Reply.model_validate_json(payload)
     except ValidationError as error:
         kind = "format" if is_json(payload) else "bukan JSON"
-        raise TranslationError(f"Balasan model {kind} yang diharapkan") from error
+        raise TranslationError(
+            f"Balasan model {kind} yang diharapkan. Balasan model: {preview(text)}"
+        ) from error
     by_id = {item.id: item.text.strip() for item in reply.translations}
     expected = [line.id for line in request.lines]
     if len(reply.translations) != len(by_id) or set(by_id) != set(expected):

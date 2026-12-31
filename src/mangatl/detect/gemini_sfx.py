@@ -14,7 +14,7 @@ from mangatl.config import require_env, setting
 from mangatl.errors import ApiError, DetectionError
 from mangatl.gemini_api import DEFAULT_MODEL, DEFAULT_URL, generate_json_text
 from mangatl.imaging import to_png_bytes
-from mangatl.llm_json import is_json, unwrap_fence
+from mangatl.llm_json import is_json, json_payload, preview
 from mangatl.models import Box, Region, RegionKind
 
 NAME = "gemini-sfx"
@@ -52,12 +52,14 @@ def parse_reply(text: str, size: tuple[int, int]) -> list[Region]:
     Raises:
         DetectionError: balasan bukan JSON atau formatnya salah.
     """
-    payload = unwrap_fence(text)
+    payload = json_payload(text)
     try:
         reply = _Reply.model_validate_json(payload)
     except ValidationError as error:
         kind = "format" if is_json(payload) else "bukan JSON"
-        raise DetectionError(f"Balasan deteksi SFX {kind} yang diharapkan") from error
+        raise DetectionError(
+            f"Balasan deteksi SFX {kind} yang diharapkan. Balasan model: {preview(text)}"
+        ) from error
     regions = [_to_region(item, size) for item in reply.sfx[:MAX_ITEMS] if item.text.strip()]
     return [region for region in regions if region is not None]
 

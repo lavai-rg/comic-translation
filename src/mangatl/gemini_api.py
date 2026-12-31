@@ -16,16 +16,22 @@ TEMPERATURE = 0.2
 Part = Mapping[str, object]
 
 
+_TRUNCATED = "MAX_TOKENS"
+_COMPLETE = frozenset({"STOP", ""})
+
+
 class _Part(BaseModel):
     text: str = ""
+    thought: bool = False
 
 
 class _Content(BaseModel):
-    parts: list[_Part]
+    parts: list[_Part] = []
 
 
 class _Candidate(BaseModel):
-    content: _Content
+    content: _Content = _Content()
+    finishReason: str = ""  # noqa: N815 - nama field dari API Gemini
 
 
 class _Response(BaseModel):
@@ -53,10 +59,18 @@ def generate_json_text(
         },
     )
     try:
-        reply_parts = _Response.model_validate(data).candidates[0].content.parts
+        candidate = _Response.model_validate(data).candidates[0]
     except (ValidationError, IndexError) as error:
         raise ApiError("Bentuk respons API tidak dikenali") from error
-    text = "".join(part.text for part in reply_parts)
+    # Model 3.x bisa menyertakan ringkasan "thinking" sebagai part terpisah; itu bukan jawaban.
+    text = "".join(part.text for part in candidate.content.parts if not part.thought)
+    reason = candidate.finishReason
+    if reason == _TRUNCATED:
+        raise ApiError(
+            "Balasan model terpotong (MAX_TOKENS). Coba model lain atau halaman lebih kecil"
+        )
+    if reason not in _COMPLETE:
+        raise ApiError(f"Model menghentikan balasan: {reason}")
     if not text:
         raise ApiError("Respons API tidak berisi teks")
     return text
