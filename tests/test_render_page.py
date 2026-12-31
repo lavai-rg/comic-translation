@@ -205,3 +205,79 @@ def test_layout_rects_do_not_overlap_and_keep_own_text_center() -> None:
     overlap_w = min(first.x1, second.x1) - max(first.x0, second.x0)
     overlap_h = min(first.y1, second.y1) - max(first.y0, second.y0)
     assert overlap_w <= 0 or overlap_h <= 0
+
+
+def test_translation_stays_inside_an_elliptical_bubble() -> None:
+    page, item = elliptical_bubble_on_art()
+    original = np.asarray(page).copy()
+    long_text = "Sepertinya aku harus mengurus anggaran keluarga kita! Kau terlalu boros sekali!"
+    result = render_page(page, [(item, long_text)])
+    after = np.asarray(result.image)
+    yy, xx = np.mgrid[: after.shape[0], : after.shape[1]]
+    inner = ((xx - 159.5) / 128) ** 2 + ((yy - 109.5) / 78) ** 2 <= 1
+    changed = (after != original).any(axis=2)
+    assert changed[inner].any()
+    assert not changed[~inner].any(), "terjemahan atau penghapusan menyentuh garis tepi balon"
+    assert result.overflowed == ()
+
+
+def test_halftone_paper_texture_is_kept_away_from_the_letters() -> None:
+    rng = np.random.default_rng(0)
+    pixels = np.full((200, 600, 3), (225, 200, 170), dtype=np.uint8)
+    dots = rng.random((200, 600)) < 0.08
+    pixels[dots] = (150, 115, 90)  # titik raster bernada menengah, lebih terang dari tinta huruf
+    page = Image.fromarray(pixels)
+    ImageDraw.Draw(page).text(
+        (40, 80), "HELLO", fill=(10, 10, 10), font=ImageFont.load_default(size=40)
+    )
+    item = BubbleText(Box(0, 0, 600, 200), Box(30, 70, 570, 130))
+    erase_text(page, item)
+    after = np.asarray(page)
+    far_from_text = (slice(70, 130), slice(300, 570))
+    kept = (after[far_from_text] == pixels[far_from_text]).all(axis=2).mean()
+    assert kept > 0.95, "bintik halftone di area tanpa huruf ikut terhapus"
+
+
+def test_erased_letters_are_filled_with_paper_texture_not_a_flat_color() -> None:
+    rng = np.random.default_rng(1)
+    noise = rng.integers(-12, 13, size=(200, 600, 1))
+    pixels = np.clip(np.array((215, 190, 160)) + noise, 0, 255).astype(np.uint8)
+    page = Image.fromarray(pixels)
+    ImageDraw.Draw(page).text(
+        (40, 60), "HELLO THERE", fill=(10, 10, 10), font=ImageFont.load_default(size=60)
+    )
+    item = BubbleText(Box(0, 0, 600, 200), Box(30, 50, 570, 140))
+    before = np.asarray(page).copy()
+    erase_text(page, item)
+    after = np.asarray(page)
+    erased = (before != after).any(axis=2)
+    assert erased.sum() > 500
+    filled = after[erased].astype(float)
+    assert filled.std(axis=0).mean() > 4, "bekas huruf harus bertekstur seperti kertas"
+    luma = filled @ np.array([0.299, 0.587, 0.114])
+    assert luma.min() > 150, "tidak boleh ada sisa tinta"
+
+
+def test_neighbour_text_box_reaching_into_a_separate_bubble_does_not_shrink_it() -> None:
+    page = Image.new("RGB", (700, 300), (255, 255, 255))
+    draw = ImageDraw.Draw(page)
+    draw.ellipse((20, 60, 360, 280), outline=(0, 0, 0), width=6)
+    draw.ellipse((300, 10, 690, 200), outline=(0, 0, 0), width=6)
+    left = BubbleText(Box(20, 60, 361, 281), Box(60, 110, 320, 240))
+    right = BubbleText(Box(300, 10, 691, 201), Box(200, 40, 650, 170))
+    text = "Karena... karena aku belum siap..."
+    result = render_page(page, [(left, text), (right, "Halo")])
+    assert result.overflowed == ()
+
+
+def test_grey_letter_edges_next_to_dark_cores_are_erased() -> None:
+    """Huruf cetakan tua: inti hitam, tepi abu-abu tebal yang lebih terang dari ambang tengah."""
+    page = Image.new("RGB", (400, 160), (200, 120, 130))
+    draw = ImageDraw.Draw(page)
+    for x in range(40, 360, 40):
+        draw.rectangle((x - 6, 40, x + 6, 120), fill=(120, 110, 110))
+        draw.rectangle((x - 2, 44, x + 2, 116), fill=(10, 10, 10))
+    item = BubbleText(Box(0, 0, 400, 160), Box(20, 30, 380, 130))
+    erase_text(page, item)
+    luma = np.asarray(page).astype(float) @ np.array([0.299, 0.587, 0.114])
+    assert luma[40:121, 30:370].min() > 130, "tepi abu-abu huruf masih tersisa"

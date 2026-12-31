@@ -67,6 +67,10 @@ Hasil bawaan disimpan di sebelah file masukan dengan akhiran `.id.cbz`, misalnya
 | `--sfx auto\|label\|skip` | Teks di luar balon (efek suara, papan nama). `auto`: diganti; di atas gambar, teks asli dihapus dengan inpainting LaMa. `label`: teks asli dibiarkan, terjemahan ditulis sebagai label bergaris tepi. `skip`: diabaikan. |
 | `--sfx-detect` | Cari efek suara bergaya gambar (ドン, ガチャ, BOOM) dengan Gemini vision. Butuh `GEMINI_API_KEY`, menambah 1 panggilan API per halaman. Bawaan mati. |
 | `--no-inpaint` | Matikan inpainting LaMa (model ~200 MB diunduh sekali). Teks bebas di atas gambar lalu diberi label. |
+| `--font NAMA` | Font percakapan: `kalam` (bawaan, gaya lettering tangan), `comic-relief`, `comic-neue`, `patrick-hand` (sempit, muat lebih banyak) |
+| `--sfx-font NAMA` | Font efek suara dan teks di luar balon. Bawaan `bangers` (kapital) |
+| `--font-file FILE` | Font `.ttf`/`.otf` milik Anda untuk percakapan, misalnya font lettering komik berlisensi. Pastikan lisensinya mengizinkan pemakaian Anda |
+| `--uppercase` | Tulis percakapan dengan huruf kapital, seperti komik Barat klasik |
 | `--format cbz\|folder` | Format hasil |
 | `--output PATH` | Lokasi hasil |
 | `--glossary FILE` | JSON `{"istilah asli": "terjemahan"}`, misalnya nama karakter |
@@ -112,5 +116,5 @@ Tes bertanda `integration` mengunduh model detektor (sekitar 44 MB) dari Hugging
 - Detektor: [ogkalu/comic-text-and-bubble-detector](https://huggingface.co/ogkalu/comic-text-and-bubble-detector), Apache-2.0.
 - OCR Jepang (opsional): [manga-ocr](https://github.com/kha-white/manga-ocr) dan model `kha-white/manga-ocr-base`, Apache-2.0.
 - Inpainting: [ogkalu/lama-manga-onnx-dynamic](https://huggingface.co/ogkalu/lama-manga-onnx-dynamic) (Apache-2.0), dari AnimeMangaInpainting (MIT) dan big-lama (Apache-2.0).
-- Font: Comic Neue Bold, SIL Open Font License 1.1 (`src/mangatl/render/fonts/OFL.txt`).
+- Font (semua SIL Open Font License 1.1, teks lisensi di `src/mangatl/render/fonts/OFL-*.txt`): Kalam Bold (Indian Type Foundry), Comic Relief Bold, Comic Neue Bold, Patrick Hand, Bangers.
 - 7-Zip dan DjVuLibre (GPL) dipanggil sebagai program terpisah dan tidak didistribusikan bersama aplikasi ini.

@@ -20,6 +20,7 @@ from mangatl.inpaint.lama import LamaInpainter
 from mangatl.models import Language, SfxMode
 from mangatl.ocr import AUTO, choose_ocr, manga_ocr, ocr_engines
 from mangatl.pipeline import Job, JobResult, JobStatus, Stages, run_job
+from mangatl.render.fonts import FontSet, load_font_file, typefaces
 from mangatl.sources import sources
 from mangatl.translate import translators
 
@@ -49,6 +50,7 @@ def list_variants() -> None:
         ("Mesin OCR", ocr_engines.names()),
         ("Penerjemah", translators.names()),
         ("Format keluaran", exporters.names()),
+        ("Font", typefaces.names()),
     ):
         typer.echo(f"{title}: {', '.join(names)}")
 
@@ -79,6 +81,14 @@ def translate(
         bool,
         typer.Option(help="Hapus efek suara di atas gambar dengan LaMa (unduh model ~200 MB)."),
     ] = True,
+    font: Annotated[
+        str, typer.Option(help="Font percakapan: kalam, comic-relief, comic-neue, patrick-hand.")
+    ] = "kalam",
+    sfx_font: Annotated[str, typer.Option(help="Font efek suara.")] = "bangers",
+    font_file: Annotated[
+        Path | None, typer.Option(help="File .ttf/.otf sendiri untuk percakapan.")
+    ] = None,
+    uppercase: Annotated[bool, typer.Option(help="Tulis percakapan dengan huruf kapital.")] = False,
     output_format: Annotated[str, typer.Option("--format", help="Format keluaran.")] = "cbz",
     output: Annotated[Path | None, typer.Option(help="Lokasi hasil.")] = None,
     glossary: Annotated[
@@ -95,6 +105,11 @@ def translate(
         make_ocr = ocr_engines.get(ocr_name)
         exporter = exporters.get(output_format)
         terms = _read_glossary(glossary)
+        fonts = FontSet(
+            dialog=load_font_file(font_file) if font_file else typefaces.get(font),
+            sfx=typefaces.get(sfx_font),
+            uppercase=uppercase,
+        )
         destination = output or _default_output(source, output_format)
         cache_dir = work_dir or destination.with_name(destination.name + ".mangatl")
         env = load_env(os.environ, Path.cwd() / ".env")
@@ -110,7 +125,7 @@ def translate(
             exporter=exporter,
             inpainter=LamaInpainter() if inpaint else None,
         )
-        job = Job(source, destination, cache_dir, _LANGUAGES[language], terms, sfx)
+        job = Job(source, destination, cache_dir, _LANGUAGES[language], terms, sfx, fonts)
         result = run_job(job, stages)
     except MangaTlError as error:
         typer.echo(f"Gagal: {error}", err=True)

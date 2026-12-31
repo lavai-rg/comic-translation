@@ -21,6 +21,7 @@ from mangatl.models import (
     TranslationRequest,
 )
 from mangatl.pipeline import Job, JobStatus, Stages, run_job
+from mangatl.render.fonts import DEFAULT_FONTS, FontSet, typefaces
 from mangatl.translate.file import FileTranslator
 from tests.synthetic import BUBBLES, bubble_page
 
@@ -243,3 +244,17 @@ def test_overflow_is_reported_per_page(tmp_path: Path) -> None:
 
     result = run_job(job(tmp_path), stages(Wordy()))
     assert result.overflowed == {0: (0, 1), 1: (0, 1)}
+
+
+def test_job_fonts_reach_the_renderer(tmp_path: Path) -> None:
+    default = output_pages(_run_with(tmp_path / "a", DEFAULT_FONTS))
+    other = output_pages(
+        _run_with(tmp_path / "b", FontSet(typefaces.get("patrick-hand"), typefaces.get("bangers")))
+    )
+    assert not np.array_equal(np.asarray(default[0]), np.asarray(other[0]))
+
+
+def _run_with(folder: Path, fonts: FontSet) -> Path:
+    folder.mkdir()
+    run_job(job(folder, fonts=fonts), stages(FakeTranslator()))
+    return folder / "komik.id.cbz"

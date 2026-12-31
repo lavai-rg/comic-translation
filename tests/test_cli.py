@@ -130,3 +130,17 @@ def test_sfx_detect_adds_gemini_sfx_to_translations(
         assert len(server.requests) == 2
     answers = json.loads((tmp_path / "komik.id.cbz.mangatl" / "translations.json").read_text())
     assert set(answers) == {"I DON'T KNOW", "WHAT IS THAT?!", "BOOM"}
+
+
+def test_list_shows_fonts() -> None:
+    result = runner.invoke(app, ["list"])
+    assert "kalam" in result.output and "bangers" in result.output
+
+
+def test_unknown_font_is_a_clear_error(tmp_path: Path) -> None:
+    source = make_cbz(tmp_path / "komik.cbz")
+    result = runner.invoke(
+        app, ["translate", str(source), "--translator", "kiro", "--font", "tidak-ada"]
+    )
+    assert result.exit_code == 1
+    assert "tidak-ada" in result.output and "kalam" in result.output

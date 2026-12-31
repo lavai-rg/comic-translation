@@ -25,6 +25,7 @@ from mangatl.models import (
 from mangatl.ocr.base import Ocr
 from mangatl.pipeline import cache
 from mangatl.render import group_regions, reading_order, render_page
+from mangatl.render.fonts import DEFAULT_FONTS, FontSet
 from mangatl.sources import open_pages
 from mangatl.translate.base import Translator
 
@@ -52,6 +53,7 @@ class Job:
     language: Language
     glossary: Mapping[str, str] = field(default_factory=dict)
     sfx: SfxMode = SfxMode.AUTO
+    fonts: FontSet = DEFAULT_FONTS
 
 
 @dataclass(frozen=True, slots=True)
@@ -200,7 +202,9 @@ def _render_all(
             for bubble in cached.bubbles
             if _wanted(bubble, job) and bubble.translation
         ]
-        result = render_page(decode_page(page), items, sfx=job.sfx, inpainter=stages.inpainter)
+        result = render_page(
+            decode_page(page), items, sfx=job.sfx, inpainter=stages.inpainter, fonts=job.fonts
+        )
         if result.overflowed:
             overflowed[page.index] = result.overflowed
         yield RenderedPage(f"{page.index + 1:04d}.jpg", result.image)

@@ -5,15 +5,18 @@ from dataclasses import dataclass
 from enum import Enum
 
 import numpy as np
+import numpy.typing as npt
 from PIL import Image, ImageDraw
 
 from mangatl.inpaint.base import Inpainter
 from mangatl.models import Box, BubbleText, SfxMode, TextKind
 from mangatl.render.erase import Color, erase_area, erase_text, is_plain_background
-from mangatl.render.fonts import font_for_size, measure
-from mangatl.render.layout import TextLayout, fit_text
+from mangatl.render.fonts import DEFAULT_FONTS, FontSet, Typeface
+from mangatl.render.layout import PlacedText, block_box, fit_in_mask
+from mangatl.render.shape import bubble_interior
 
 INNER_RATIO = 0.7
+OBSTACLE_GAP = 4
 FREE_WIDEN = 4
 BUBBLE_INSET = 8
 _DARK_LUMA = 128
@@ -109,12 +112,13 @@ def _intersects(first: Box, second: Box) -> bool:
     )  # fmt: skip
 
 
-def render_page(
+def render_page(  # noqa: PLR0913 - halaman, teks, dan tiga opsi render bernama
     image: Image.Image,
     items: Sequence[tuple[BubbleText, str]],
     *,
     sfx: SfxMode = SfxMode.AUTO,
     inpainter: Inpainter | None = None,
+    fonts: FontSet = DEFAULT_FONTS,
 ) -> RenderResult:
     """Salin ``image``, hapus teks yang akan diganti, lalu tulis terjemahannya.
 
@@ -122,6 +126,9 @@ def render_page(
     teks balon; di atas gambar dihapus dengan ``inpainter`` bila tersedia. Selain itu teks
     aslinya dibiarkan dan terjemahan ditulis sebagai label bergaris tepi putih. Item dengan
     ``sfx`` ``SKIP`` diabaikan.
+
+    Terjemahan balon ditata di dalam bentuk balon yang sebenarnya (bulat, lonjong, atau
+    kotak), dengan jarak aman dari garis tepi dan tanpa menabrak teks balon lain.
 
     Semua penghapusan dilakukan sebelum ada teks yang ditulis, supaya penghapusan balon yang
     menempel tidak menghapus terjemahan balon lain. Gambar masukan tidak diubah. Teks yang
@@ -144,21 +151,88 @@ def render_page(
         elif methods[index] is _Removal.INPAINT and inpainter is not None:
             inpainter.inpaint(canvas, item.text)
             backgrounds[index] = _median_color(canvas, item.text)
-    rects = layout_rects(canvas, [item for _, item, _ in selected])
+    bubbles = [item for _, item, _ in selected]
+    rects = layout_rects(canvas, bubbles)
+    areas = [
+        _writable(canvas, position, bubbles, rect, backgrounds.get(index))
+        for position, ((index, _, _), rect) in enumerate(zip(selected, rects, strict=True))
+    ]
     overflowed: list[int] = []
-    for (index, _, translation), rect in zip(selected, rects, strict=True):
-        layout = fit_text(translation, measure, rect.width, rect.height)
-        if methods[index] is _Removal.LABEL:
-            _draw(canvas, rect, layout, _BLACK, outline=_WHITE)
-        elif methods[index] is _Removal.INPAINT:
-            # Area tulis bisa melewati batas latar hasil inpainting, jadi beri garis tepi kontras.
-            color = _text_color(backgrounds[index])
-            _draw(canvas, rect, layout, color, outline=_WHITE if color == _BLACK else _BLACK)
-        else:
-            _draw(canvas, rect, layout, _text_color(backgrounds[index]))
-        if not layout.fits:
+    drawn: list[Box] = []
+    for (index, item, translation), (mask, origin, anchor) in zip(selected, areas, strict=True):
+        is_sfx = item.kind is TextKind.FREE
+        typeface = fonts.typeface(sfx=is_sfx)
+        _block(mask, origin, drawn)
+        text = fonts.prepare(translation, sfx=is_sfx)
+        placed = fit_in_mask(text, typeface, mask, origin, anchor)
+        _draw(canvas, placed, typeface, *_colors(methods[index], backgrounds.get(index)))
+        drawn.append(block_box(placed, typeface))
+        if not placed.fits:
             overflowed.append(index)
     return RenderResult(canvas, tuple(overflowed))
+
+
+Writable = tuple[npt.NDArray[np.bool_], tuple[int, int], tuple[float, float]]
+
+
+def _writable(
+    canvas: Image.Image,
+    position: int,
+    items: Sequence[BubbleText],
+    rect: Box,
+    background: Color | None,
+) -> Writable:
+    """Mask area tulis, sudut kiri-atasnya, dan titik tengah yang diinginkan untuk satu item.
+
+    Balon memakai bentuk bagian dalamnya. Teks bebas, balon tanpa kotak balon, atau balon yang
+    bentuknya tidak terdeteksi memakai persegi ``rect`` dari ``layout_rects``.
+    """
+    item = items[position]
+    shaped = item.kind is TextKind.BUBBLE and item.bubble != item.text and background is not None
+    interior = bubble_interior(canvas, item, background) if shaped and background else None
+    if interior is None:
+        mask = np.ones((max(rect.height, 1), max(rect.width, 1)), dtype=bool)
+        return mask, (rect.x0, rect.y0), rect.center
+    mask, box = interior
+    mask = mask.copy()
+    # Teks balon lain hanya jadi penghalang bila berada di ruang yang sama (balon menempel
+    # tanpa garis tepi); balon yang dipisahkan garis tepi sudah terpisah oleh mask itu sendiri.
+    others = [
+        other.text
+        for number, other in enumerate(items)
+        if number != position and _contains(mask, (box.x0, box.y0), other.text.center)
+    ]
+    _block(mask, (box.x0, box.y0), others)
+    return mask, (box.x0, box.y0), item.text.center
+
+
+def _contains(
+    mask: npt.NDArray[np.bool_], origin: tuple[int, int], point: tuple[float, float]
+) -> bool:
+    column, row = int(point[0]) - origin[0], int(point[1]) - origin[1]
+    return 0 <= row < mask.shape[0] and 0 <= column < mask.shape[1] and bool(mask[row, column])
+
+
+def _block(mask: npt.NDArray[np.bool_], origin: tuple[int, int], boxes: Sequence[Box]) -> None:
+    """Tandai ``boxes`` (koordinat halaman, plus jarak kecil) sebagai tidak boleh ditulisi."""
+    for box in boxes:
+        x0 = max(box.x0 - OBSTACLE_GAP - origin[0], 0)
+        y0 = max(box.y0 - OBSTACLE_GAP - origin[1], 0)
+        x1 = min(box.x1 + OBSTACLE_GAP - origin[0], mask.shape[1])
+        y1 = min(box.y1 + OBSTACLE_GAP - origin[1], mask.shape[0])
+        if x0 < x1 and y0 < y1:
+            mask[y0:y1, x0:x1] = False
+
+
+def _colors(method: "_Removal", background: Color | None) -> tuple[Color, Color | None]:
+    """Warna teks dan garis tepi (None = tanpa garis tepi)."""
+    if method is _Removal.LABEL or background is None:
+        return _BLACK, _WHITE
+    color = _text_color(background)
+    if method is _Removal.INPAINT:
+        # Area tulis bisa melewati batas latar hasil inpainting, jadi beri garis tepi kontras.
+        return color, _WHITE if color == _BLACK else _BLACK
+    return color, None
 
 
 class _Removal(Enum):
@@ -192,20 +266,23 @@ def _text_color(background: Color) -> Color:
 
 
 def _draw(
-    canvas: Image.Image, rect: Box, layout: TextLayout, color: Color, outline: Color | None = None
+    canvas: Image.Image,
+    placed: PlacedText,
+    typeface: Typeface,
+    color: Color,
+    outline: Color | None,
 ) -> None:
-    font = font_for_size(layout.font_size)
-    pitch = layout.font_size * layout.line_spacing
-    top = rect.center[1] - len(layout.lines) * pitch / 2
-    stroke = max(_MIN_STROKE, round(layout.font_size * _STROKE_RATIO)) if outline else 0
+    font = typeface.font(placed.font_size)
+    top = placed.center[1] - len(placed.lines) * placed.pitch / 2
+    stroke = max(_MIN_STROKE, round(placed.font_size * _STROKE_RATIO)) if outline else 0
     draw = ImageDraw.Draw(canvas)
-    for number, line in enumerate(layout.lines):
+    for number, line in enumerate(placed.lines):
         draw.text(
-            (rect.center[0], top + number * pitch),
+            (placed.center[0], top + (number + 0.5) * placed.pitch),
             line,
             font=font,
             fill=color,
-            anchor="ma",
+            anchor="mm",
             stroke_width=stroke,
             stroke_fill=outline,
         )

@@ -23,6 +23,9 @@ _RING_GAP = 3
 _RING_WIDTH = 10
 _PLAIN_MAX_INK = 0.02
 _GAP_CLOSE = 3
+_TEXTURE_SEED = 0
+_EDGE_REACH = 9
+_EDGE_CONTRAST = 25
 _SEED_STEP = 6
 
 
@@ -39,8 +42,10 @@ def erase_text(image: Image.Image, item: BubbleText) -> Color:
         return (255, 255, 255)
     pixels = np.asarray(image.crop((area.x0, area.y0, area.x1, area.y1))).copy()
     ink, paper = _ink_mask(pixels)
-    erase = _dilate(ink, _DILATE_SIZE) & ~_protected(image, item, area, paper)
-    pixels[erase] = paper
+    letters = dilate(ink, _DILATE_SIZE)
+    protected = _protected(image, item, area, paper)
+    erase = letters & ~protected
+    pixels[erase] = _paper_texture(pixels, ~letters & ~protected, paper, int(erase.sum()))
     image.paste(Image.fromarray(pixels), (area.x0, area.y0))
     return paper
 
@@ -60,7 +65,7 @@ def _protected(
     crop = np.asarray(image.crop((bubble.x0, bubble.y0, bubble.x1, bubble.y1)))
     # Bingkai 1 piksel jadi penghalang saat mengisi bagian dalam, lalu dibuka untuk bagian luar.
     framed = np.full((bubble.height + 2, bubble.width + 2), _INK, dtype=np.uint8)
-    framed[1:-1, 1:-1] = np.where(_dilate(_contrast(crop, paper), _GAP_CLOSE), _INK, 0)
+    framed[1:-1, 1:-1] = np.where(dilate(contrast_mask(crop, paper), _GAP_CLOSE), _INK, 0)
     # fromarray berbagi memori dengan array; floodfill butuh salinan yang bisa ditulis.
     mask = Image.fromarray(framed).copy()
     _fill_inside(mask, _clamp(item.text, bubble), bubble)
@@ -69,7 +74,7 @@ def _protected(
     labels[:, [0, -1]] = 0
     mask = Image.fromarray(labels).copy()
     ImageDraw.floodfill(mask, (0, 0), _OUTSIDE)
-    guarded = _dilate(np.asarray(mask) == _OUTSIDE, 2 * _OUTLINE_GUARD + 1)[1:-1, 1:-1]
+    guarded = dilate(np.asarray(mask) == _OUTSIDE, 2 * _OUTLINE_GUARD + 1)[1:-1, 1:-1]
     top, left = area.y0 - bubble.y0, area.x0 - bubble.x0
     return guarded[top : top + area.height, left : left + area.width]
 
@@ -127,7 +132,17 @@ def _ink_mask(pixels: npt.NDArray[np.uint8]) -> tuple[npt.NDArray[np.bool_], Col
     )  # fmt: skip
     # Tinta ada di ekor yang lebih jauh dari median (kertas, termasuk halftone, adalah mayoritas).
     dark_paper = bool(middle - darkest < brightest - middle)
-    ink = luma > low + INK_CONTRAST if dark_paper else luma < high - INK_CONTRAST
+    # Ambang di tengah antara tinta terpekat dan kertas, minimal INK_CONTRAST dari kertas.
+    # Huruf dicetak pekat, sedangkan titik raster (halftone) kertas tua bernada menengah,
+    # jadi titik raster tidak ikut dihapus dan tidak meninggalkan kotak berwarna rata.
+    # Tepi huruf yang lebih terang ikut dihapus bila menempel inti huruf (ambang dua tahap).
+    if dark_paper:
+        core = luma > max(low + INK_CONTRAST, (low + brightest) / 2)
+        loose = luma > low + _EDGE_CONTRAST
+    else:
+        core = luma < min(high - INK_CONTRAST, (darkest + high) / 2)
+        loose = luma < high - _EDGE_CONTRAST
+    ink = loose & dilate(core, _EDGE_REACH)
     background = pixels[~ink]
     if background.size == 0:
         return ink, (0, 0, 0) if dark_paper else (255, 255, 255)
@@ -135,14 +150,34 @@ def _ink_mask(pixels: npt.NDArray[np.uint8]) -> tuple[npt.NDArray[np.bool_], Col
     return ink, (red, green, blue)
 
 
-def _contrast(pixels: npt.NDArray[np.uint8], paper: Color) -> npt.NDArray[np.bool_]:
-    """Piksel yang kecerahannya berbeda dari kertas minimal ``INK_CONTRAST``."""
+def _paper_texture(
+    pixels: npt.NDArray[np.uint8], source: npt.NDArray[np.bool_], paper: Color, count: int
+) -> npt.NDArray[np.uint8]:
+    """``count`` piksel acak dari kertas di ``source`` agar bekas huruf ikut bertekstur.
+
+    Hanya piksel yang nadanya dekat warna kertas yang diambil, jadi gambar yang ikut masuk
+    area tidak tersebar ke bekas huruf. Seed tetap supaya hasil render bisa diulang.
+    """
+    candidates = pixels[source]
+    if candidates.size:
+        paper_luma = float(np.array(paper, dtype=np.float64) @ _LUMA)
+        close = np.abs(candidates.astype(np.float64) @ _LUMA - paper_luma) < INK_CONTRAST / 2
+        candidates = candidates[close]
+    if not candidates.size:
+        return np.tile(np.array(paper, dtype=np.uint8), (count, 1))
+    rng = np.random.default_rng(_TEXTURE_SEED)
+    return candidates[rng.integers(len(candidates), size=count)]
+
+
+def contrast_mask(pixels: npt.NDArray[np.uint8], paper: Color) -> npt.NDArray[np.bool_]:
+    """Piksel (garis tepi, tinta) yang kecerahannya berbeda dari kertas minimal ``INK_CONTRAST``."""
     luma = pixels.astype(np.float64) @ _LUMA
     paper_luma = float(np.array(paper, dtype=np.float64) @ _LUMA)
     return np.asarray(np.abs(luma - paper_luma) >= INK_CONTRAST)
 
 
-def _dilate(mask: npt.NDArray[np.bool_], size: int) -> npt.NDArray[np.bool_]:
+def dilate(mask: npt.NDArray[np.bool_], size: int) -> npt.NDArray[np.bool_]:
+    """Perlebar area True dengan jendela persegi ``size`` x ``size``."""
     grown = Image.fromarray(mask.astype(np.uint8) * 255).filter(ImageFilter.MaxFilter(size))
     return np.asarray(grown) > 0
 
