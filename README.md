@@ -71,11 +71,14 @@ Hasil bawaan disimpan di sebelah file masukan dengan akhiran `.id.cbz`, misalnya
 | `--sfx-font NAMA` | Font efek suara dan teks di luar balon. Bawaan `bangers` (kapital) |
 | `--font-file FILE` | Font `.ttf`/`.otf` milik Anda untuk percakapan, misalnya font lettering komik berlisensi. Pastikan lisensinya mengizinkan pemakaian Anda |
 | `--uppercase` | Tulis percakapan dengan huruf kapital, seperti komik Barat klasik |
+| `--shorten` | Terjemahkan ulang hanya teks tersimpan yang terlalu panjang untuk balonnya. Memakai kuota API untuk baris-baris itu saja |
 | `--format cbz\|folder` | Format hasil |
 | `--output PATH` | Lokasi hasil |
 | `--glossary FILE` | JSON `{"istilah asli": "terjemahan"}`, misalnya nama karakter |
 | `--work-dir DIR` | Folder cache. Bawaan: `<hasil>.mangatl` |
 | `-v` | Log lebih rinci |
+
+Setiap baris dikirim ke LLM bersama perkiraan kapasitas balon (`max_chars`), dihitung dari ukuran balon, resolusi halaman, dan lebar huruf font. LLM diminta meringkas terjemahan yang lebih panjang dari itu, supaya teks tetap terbaca dan tidak mengecil.
 
 Perintah aman dijalankan ulang. Hasil OCR dan terjemahan per halaman disimpan di folder cache, jadi halaman yang sudah selesai tidak memanggil API lagi.
 

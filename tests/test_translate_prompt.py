@@ -64,3 +64,23 @@ def test_parse_accepts_markdown_fence() -> None:
 def test_parse_rejects_bad_replies(text: str, message: str) -> None:
     with pytest.raises(TranslationError, match=message):
         parse_reply(text, REQUEST)
+
+
+def test_length_budget_and_previous_translation_are_sent_when_set() -> None:
+    request = TranslationRequest(
+        source=Language.EN,
+        lines=(
+            TextLine(0, "Hello", max_chars=12, previous="Halo, apa kabar semuanya?"),
+            TextLine(1, "Bye"),
+        ),
+        context=(),
+        glossary={},
+    )
+    first, second = json.loads(build_user_message(request))["lines"]
+    assert first["max_chars"] == 12
+    assert first["previous_too_long"] == "Halo, apa kabar semuanya?"
+    assert "max_chars" not in second and "previous_too_long" not in second
+
+
+def test_system_prompt_explains_the_length_budget() -> None:
+    assert "max_chars" in SYSTEM_PROMPT and "previous_too_long" in SYSTEM_PROMPT

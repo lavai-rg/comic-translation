@@ -89,6 +89,13 @@ def translate(
         Path | None, typer.Option(help="File .ttf/.otf sendiri untuk percakapan.")
     ] = None,
     uppercase: Annotated[bool, typer.Option(help="Tulis percakapan dengan huruf kapital.")] = False,
+    shorten: Annotated[
+        bool,
+        typer.Option(
+            help="Terjemahkan ulang teks tersimpan yang terlalu panjang untuk balonnya "
+            "(memakai kuota API, hanya untuk baris yang kepanjangan)."
+        ),
+    ] = False,
     output_format: Annotated[str, typer.Option("--format", help="Format keluaran.")] = "cbz",
     output: Annotated[Path | None, typer.Option(help="Lokasi hasil.")] = None,
     glossary: Annotated[
@@ -125,7 +132,7 @@ def translate(
             exporter=exporter,
             inpainter=LamaInpainter() if inpaint else None,
         )
-        job = Job(source, destination, cache_dir, _LANGUAGES[language], terms, sfx, fonts)
+        job = Job(source, destination, cache_dir, _LANGUAGES[language], terms, sfx, fonts, shorten)
         result = run_job(job, stages)
     except MangaTlError as error:
         typer.echo(f"Gagal: {error}", err=True)

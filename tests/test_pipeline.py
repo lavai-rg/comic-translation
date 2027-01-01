@@ -258,3 +258,36 @@ def _run_with(folder: Path, fonts: FontSet) -> Path:
     folder.mkdir()
     run_job(job(folder, fonts=fonts), stages(FakeTranslator()))
     return folder / "komik.id.cbz"
+
+
+class Wordy:
+    def __init__(self) -> None:
+        self.requests: list[TranslationRequest] = []
+
+    def translate(self, request: TranslationRequest) -> tuple[str, ...]:
+        self.requests.append(request)
+        return tuple("kata " * 300 for _ in request.lines)
+
+
+def test_requests_carry_a_character_budget_per_line(tmp_path: Path) -> None:
+    translator = FakeTranslator()
+    run_job(job(tmp_path), stages(translator))
+    budgets = [line.max_chars for line in translator.requests[0].lines]
+    assert all(isinstance(value, int) and value > 0 for value in budgets)
+    assert all(line.previous == "" for line in translator.requests[0].lines)
+
+
+def test_shorten_retranslates_only_over_budget_lines_with_the_old_text(tmp_path: Path) -> None:
+    run_job(job(tmp_path), stages(Wordy()))
+    plain = FakeTranslator()
+    run_job(job(tmp_path), stages(plain))
+    assert plain.requests == [], "tanpa --shorten cache lama tetap dipakai"
+
+    shorter = FakeTranslator()
+    run_job(job(tmp_path, shorten=True), stages(shorter))
+    assert len(shorter.requests) == 2
+    assert all(line.previous.startswith("kata kata") for r in shorter.requests for line in r.lines)
+
+    again = FakeTranslator()
+    run_job(job(tmp_path, shorten=True), stages(again))
+    assert again.requests == [], "terjemahan yang sudah ringkas tidak dikirim ulang"

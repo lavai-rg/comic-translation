@@ -11,7 +11,7 @@ from PIL import Image
 from mangatl.detect.base import Detector
 from mangatl.errors import TranslationPendingError
 from mangatl.exporters.base import Exporter, RenderedPage
-from mangatl.imaging import crop_with_padding, decode_page
+from mangatl.imaging import crop_with_padding, decode_page, page_size
 from mangatl.inpaint.base import Inpainter
 from mangatl.models import (
     BubbleText,
@@ -25,6 +25,7 @@ from mangatl.models import (
 from mangatl.ocr.base import Ocr
 from mangatl.pipeline import cache
 from mangatl.render import group_regions, reading_order, render_page
+from mangatl.render.budget import char_budget
 from mangatl.render.fonts import DEFAULT_FONTS, FontSet
 from mangatl.sources import open_pages
 from mangatl.translate.base import Translator
@@ -32,6 +33,8 @@ from mangatl.translate.base import Translator
 logger = logging.getLogger(__name__)
 
 CONTEXT_LINES = 8
+# Terjemahan boleh sedikit melebihi perkiraan sebelum dianggap terlalu panjang.
+SHORTEN_TOLERANCE = 1.15
 OCR_PADDING = 6
 _RIGHT_TO_LEFT = frozenset({Language.JA})
 
@@ -54,6 +57,7 @@ class Job:
     glossary: Mapping[str, str] = field(default_factory=dict)
     sfx: SfxMode = SfxMode.AUTO
     fonts: FontSet = DEFAULT_FONTS
+    shorten: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -89,8 +93,9 @@ def run_job(job: Job, stages: Stages) -> JobResult:
     Raises:
         MangaTlError: sumber tidak terbaca, atau API/OCR/penerjemah gagal (cache tetap tersimpan).
     """
-    pages = [_analyze(page, job, stages) for page in open_pages(job.source)]
-    pending = _translate_all(pages, job, stages)
+    analyzed = [(_analyze(page, job, stages), page_size(page)) for page in open_pages(job.source)]
+    pages = [cached for cached, _ in analyzed]
+    pending = _translate_all(analyzed, job, stages)
     if pending:
         return JobResult(JobStatus.PENDING, len(pages), pending_pages=pending)
     overflowed: dict[int, tuple[int, ...]] = {}
@@ -152,14 +157,23 @@ def _wanted(bubble: cache.CachedBubble, job: Job) -> bool:
     return bubble.kind is TextKind.BUBBLE or job.sfx is not SfxMode.SKIP
 
 
-def _translate_all(pages: list[cache.PageCache], job: Job, stages: Stages) -> tuple[int, ...]:
+def _translate_all(
+    pages: list[tuple[cache.PageCache, tuple[int, int]]], job: Job, stages: Stages
+) -> tuple[int, ...]:
     pending: list[int] = []
     context: list[str] = []
-    for index, page in enumerate(pages):
+    for index, (page, (_, height)) in enumerate(pages):
         page.use_translator(stages.translator_name)
-        missing = [b for b in page.bubbles if _wanted(b, job) and b.translation is None]
-        if missing:
-            if not _translate(missing, _request(missing, context, job), stages.translator):
+        budgets = [_budget(bubble, height, job) for bubble in page.bubbles]
+        todo = [
+            (bubble, budget)
+            for bubble, budget in zip(page.bubbles, budgets, strict=True)
+            if _wanted(bubble, job) and _needs_translation(bubble, budget, job)
+        ]
+        if todo:
+            if not _translate(
+                [b for b, _ in todo], _request(todo, context, job), stages.translator
+            ):
                 pending.append(index)
                 continue
             cache.save(cache.cache_path(job.work_dir, index), page)
@@ -168,12 +182,35 @@ def _translate_all(pages: list[cache.PageCache], job: Job, stages: Stages) -> tu
     return tuple(pending)
 
 
-def _request(missing: list[cache.CachedBubble], context: list[str], job: Job) -> TranslationRequest:
+def _budget(bubble: cache.CachedBubble, page_height: int, job: Job) -> int:
+    typeface = job.fonts.typeface(sfx=bubble.kind is TextKind.FREE)
+    return char_budget(bubble.to_bubble_text(), page_height, typeface.measure)
+
+
+def _too_long(bubble: cache.CachedBubble, budget: int) -> bool:
+    return bubble.translation is not None and len(bubble.translation) > SHORTEN_TOLERANCE * budget
+
+
+def _needs_translation(bubble: cache.CachedBubble, budget: int, job: Job) -> bool:
+    """Belum diterjemahkan, atau (dengan ``job.shorten``) terjemahannya melebihi kapasitas."""
+    return bubble.translation is None or (job.shorten and _too_long(bubble, budget))
+
+
+def _request(
+    todo: list[tuple[cache.CachedBubble, int]], context: list[str], job: Job
+) -> TranslationRequest:
+    lines = tuple(
+        TextLine(
+            i,
+            bubble.source,
+            bubble.kind,
+            max_chars=budget,
+            previous=bubble.translation or "" if _too_long(bubble, budget) else "",
+        )
+        for i, (bubble, budget) in enumerate(todo)
+    )
     return TranslationRequest(
-        source=job.language,
-        lines=tuple(TextLine(i, b.source, b.kind) for i, b in enumerate(missing)),
-        context=tuple(context),
-        glossary=job.glossary,
+        source=job.language, lines=lines, context=tuple(context), glossary=job.glossary
     )
 
 

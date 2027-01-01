@@ -100,11 +100,17 @@ class Language(Enum):
 
 @dataclass(frozen=True, slots=True)
 class TextLine:
-    """Teks mentah satu balon, ``id`` unik dalam satu permintaan."""
+    """Teks mentah satu balon, ``id`` unik dalam satu permintaan.
+
+    ``max_chars`` perkiraan panjang terjemahan yang muat di balon. ``previous`` terjemahan
+    lama yang terlalu panjang, bila baris ini diminta diringkas.
+    """
 
     id: int
     text: str
     kind: TextKind = TextKind.BUBBLE
+    max_chars: int | None = None
+    previous: str = ""
 
 
 @dataclass(frozen=True, slots=True)

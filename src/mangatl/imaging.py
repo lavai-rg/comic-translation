@@ -21,6 +21,19 @@ def decode_page(page: Page) -> Image.Image:
         raise ImageError(f"Halaman {page.name} tidak bisa didecode") from error
 
 
+def page_size(page: Page) -> tuple[int, int]:
+    """(lebar, tinggi) halaman dari header gambar, tanpa men-decode seluruh piksel.
+
+    Raises:
+        ImageError: byte bukan gambar valid.
+    """
+    try:
+        with Image.open(io.BytesIO(page.data)) as source:
+            return source.size
+    except (OSError, Image.DecompressionBombError, ValueError) as error:
+        raise ImageError(f"Halaman {page.name} tidak bisa dibaca") from error
+
+
 def crop_with_padding(image: Image.Image, box: Box, padding: int) -> Image.Image:
     """Potong ``box`` dengan tambahan ``padding`` piksel di tiap sisi, dijepit ke batas gambar."""
     left = max(box.x0 - padding, 0)
